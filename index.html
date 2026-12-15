@@ -50,7 +50,7 @@ canvas{display:block;image-rendering:pixelated;position:absolute;left:50%;top:50
 <div id="hearts" class="bar"></div>
 <div id="food" class="bar"></div>
 <div id="craft"></div>
-<div id="hud">WASD / Pfeiltasten · Shift: Sprinten · Maus gedrückt halten: Bäume, Büsche, Gras &amp; Blumen abbauen · Mausrad: Slot wechseln · Strg+Mausrad / +/−: Zoom · E / Esc: Inventar &amp; Basteln · Linksklick: Platzieren · Rechtsklick auf Tüftelbank: öffnen · Zelt-Tür anklicken: reingehen · R: neue Welt</div>
+<div id="hud"></div>
 <script>
 const T=16;
 let seed=(Math.random()*1e9)|0;
@@ -308,8 +308,8 @@ const state={tq:null,hitT:0};
 const items=[],parts=[],falling=[],felled=new Set(),placed=new Map(),bridges=new Map();
 addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){mouse.x=e.clientX;mouse.y=e.clientY;mouse.in=true}});
 addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button===0){mouse.x=e.clientX;mouse.y=e.clientY;mouse.in=true;mouse.down=true}});
-addEventListener('pointerup',e=>{if(e.pointerType==='mouse')mouse.down=false});
-addEventListener('blur',()=>{mouse.down=false});
+addEventListener('pointerup',e=>{if(e.pointerType==='mouse'){mouse.down=false;if(e.button===2)eat.on=false}});
+addEventListener('blur',()=>{mouse.down=false;eat.on=false});
 document.documentElement.addEventListener('mouseleave',()=>{mouse.in=false;mouse.down=false});
 function hoverTile(){const r=cv.getBoundingClientRect();return{x:Math.floor((Math.round(cam.x)+(mouse.x-r.left)/S)/T),y:Math.floor((Math.round(cam.y)+(mouse.y-r.top)/S)/T)}}
 const REACH=2.2; /* Abbau-Distanz in Kacheln (Abstand Spieler -> Kachelmitte) */
@@ -405,6 +405,10 @@ function drawHand(sx,sy,t){
     const off=wind+5*p.swing;x+=p.chop.dx*off;y+=p.chop.dy*off;
   }
   x=Math.round(x);y=Math.round(y);
+  if(eat.on&&slots[sel]&&FOODV[slots[sel].id]&&ICONC[slots[sel].id]){
+    const bite=Math.abs(Math.sin(eat.t*Math.PI*4)),im=ICONC[slots[sel].id],ex=Math.round(sx+p.fx*4),ey=Math.round(sy-12-bite*2);
+    ctx.fillStyle='#aab2cf';ctx.fillRect(ex-2,ey+2,4,4);ctx.drawImage(im,ex-(im.width>>1),ey-(im.height>>1));return;
+  }
   if(holdingPick()||holdingAxe()||holdingSword()){
     let a=p.fx<0?-.5:.5;if(!p.chop)a+=(p.fx<0?-1:1)*1.1*(p.swing||0);
     if(p.chop){const wind=state.tq&&mouse.down?Math.min(1,state.hitT/.5):0;a=Math.atan2(p.chop.dx,-p.chop.dy)-.9*wind+.7*p.swing}
@@ -419,7 +423,7 @@ function drawItem(it,cx,cy,t){
   const zz=Math.round(it.z+(it.fly?0:1+Math.sin(t*3+it.x*.37)));
   ctx.fillStyle='rgba(0,50,0,.25)';ctx.fillRect(x-4,y-1,8,2);
   if(it.id==='stone'){ctx.fillStyle='#454b63';ctx.fillRect(x-4,y-5-zz,8,5);ctx.fillStyle='#8a91a8';ctx.fillRect(x-3,y-5-zz,6,4);ctx.fillStyle='#b8bfd4';ctx.fillRect(x-3,y-5-zz,3,1);ctx.fillStyle='#6a7190';ctx.fillRect(x+1,y-2-zz,2,1);return}
-  if(it.id==='bench'||it.id==='bridge'||it.id==='tent'||it.id==='wool'||it.id==='meat'||it.id==='mutton'||it.id==='pork'||it.id==='beef'||it.id==='leather'||it.id==='furnace'||it.id[0]==='c'&&COOK[it.id.slice(1)]===it.id){const im=ICONC[it.id];ctx.drawImage(im,x-5,y-8-zz);return}
+  if(it.id==='bench'||it.id==='bridge'||it.id==='tent'||it.id==='wool'||it.id==='mutton'||it.id==='pork'||it.id==='beef'||it.id==='leather'||it.id==='furnace'||it.id[0]==='c'&&COOK[it.id.slice(1)]===it.id){const im=ICONC[it.id];ctx.drawImage(im,x-5,y-8-zz);return}
   ctx.fillStyle='#7a4a24';ctx.fillRect(x-4,y-4-zz,8,4);
   ctx.fillStyle='#e8b46a';ctx.fillRect(x-3,y-3-zz,6,2);
   ctx.fillStyle='#f6d08a';ctx.fillRect(x-3,y-3-zz,6,1);
@@ -436,8 +440,8 @@ const sep=document.createElement('div');sep.className='sep';
 invEl.append(tInv,hrow,grid,sep,document.getElementById('craft'));
 for(let i=0;i<NSL;i++){const d=document.createElement('div');d.className='slot';d.dataset.i=i;(i<5?hrow:grid).appendChild(d);slotEls.push(d)}
 let sel=0,invOpen=false,drag=null,station='hand',creative=false;
-const ITEMS={wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},axe:{name:'Holzaxt',max:1},stonepick:{name:'Steinspitzhacke',max:1},stoneaxe:{name:'Steinaxt',max:1},sword:{name:'Holzschwert',max:1},stonesword:{name:'Steinschwert',max:1},stone:{name:'Stein'},bridge:{name:'Brücke',place:true},wool:{name:'Wolle'},tent:{name:'Zelt',place:true},meat:{name:'Fleisch'},mutton:{name:'Rohes Hammelfleisch'},pork:{name:'Rohes Schweinefleisch'},beef:{name:'Rohes Rindfleisch'},leather:{name:'Leder'},furnace:{name:'Ofen',place:true},cmeat:{name:'Gebratenes Fleisch'},cmutton:{name:'Gebratenes Hammelfleisch'},cpork:{name:'Gebratenes Schweinefleisch'},cbeef:{name:'Gebratenes Rindfleisch'}};
-const COOK={meat:'cmeat',mutton:'cmutton',pork:'cpork',beef:'cbeef'},COOK_TIME=10;
+const ITEMS={wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},axe:{name:'Holzaxt',max:1},stonepick:{name:'Steinspitzhacke',max:1},stoneaxe:{name:'Steinaxt',max:1},sword:{name:'Holzschwert',max:1},stonesword:{name:'Steinschwert',max:1},stone:{name:'Stein'},bridge:{name:'Brücke',place:true},wool:{name:'Wolle'},tent:{name:'Zelt',place:true},mutton:{name:'Rohes Hammelfleisch'},pork:{name:'Rohes Schweinefleisch'},beef:{name:'Rohes Rindfleisch'},leather:{name:'Leder'},furnace:{name:'Ofen',place:true},cmutton:{name:'Gebratenes Hammelfleisch'},cpork:{name:'Gebratenes Schweinefleisch'},cbeef:{name:'Gebratenes Rindfleisch'}};
+const COOK={mutton:'cmutton',pork:'cpork',beef:'cbeef'},COOK_TIME=10;
 let curF=null;
 const maxOf=id=>ITEMS[id].max||MAXSTACK;
 const ICONS={},ICONC={};
@@ -490,7 +494,7 @@ icon('planks',g=>{for(const y of [1,3,5]){px(g,'#c8964f',1,y,8,2);px(g,'#e6bd7a'
 icon('stick',g=>{for(let i=0;i<6;i++){px(g,'#8a5f2e',1+i,6-i);px(g,'#c8964f',2+i,6-i);px(g,'#8a5f2e',3+i,7-i);px(g,'#c8964f',4+i,7-i)}});
 icon('bench',g=>{px(g,'#f0c985',0,1,10,1);px(g,'#d9a964',0,2,10,2);px(g,'#8a5f2e',0,4,10,1);px(g,'#5b3a1c',1,5,2,3);px(g,'#5b3a1c',7,5,2,3);px(g,'#5fe8ff',4,0,2,1);px(g,'#2f6fcf',6,2,3,1)});
 icon('furnace',g=>{px(g,'#3b4056',0,1,10,7);px(g,'#8a91a8',1,1,8,6);px(g,'#b8bfd4',1,1,8,1);px(g,'#454b63',4,3,1,4);px(g,'#1b1b24',3,4,4,4);px(g,'#ff9a2e',4,6,2,1);px(g,'#6a7190',7,2,1,1)});
-for(const [k,c] of [['cmeat',['#5a2a14','#a8572a','#d98a4a']],['cmutton',['#4a2410','#8f4a22','#c47a40']],['cpork',['#6a3a1c','#c07a3c','#e8a860']],['cbeef',['#3a1a0e','#6e3418','#a85a2c']]])icon(k,g=>{px(g,c[0],1,2,7,5);px(g,c[1],2,2,6,4);px(g,c[2],2,2,4,1);px(g,'#ffffff',7,3,2,2);px(g,'#e8e0d0',8,4,1,1)});
+for(const [k,c] of [['cmutton',['#4a2410','#8f4a22','#c47a40']],['cpork',['#6a3a1c','#c07a3c','#e8a860']],['cbeef',['#3a1a0e','#6e3418','#a85a2c']]])icon(k,g=>{px(g,c[0],1,2,7,5);px(g,c[1],2,2,6,4);px(g,c[2],2,2,4,1);px(g,'#ffffff',7,3,2,2);px(g,'#e8e0d0',8,4,1,1)});
 icon('pickaxe',g=>{g.drawImage(PICK,2,0)},20,16);
 icon('axe',g=>{g.drawImage(AXE,2,0)},20,16);
 icon('stonepick',g=>{g.drawImage(PICK2,2,0)},20,16);
@@ -499,7 +503,6 @@ icon('sword',g=>{g.drawImage(SWORD,2,0)},20,16);
 icon('stonesword',g=>{g.drawImage(SWORD2,2,0)},20,16);
 icon('bridge',g=>{px(g,'#6b4423',0,2,10,1);px(g,'#6b4423',0,5,10,1);for(const x of [1,4,7]){px(g,'#d9a964',x,1,2,6);px(g,'#f0c985',x,1,2,1);px(g,'#a8743a',x,6,2,1)}});
 icon('wool',g=>{px(g,'#d6d0be',1,2,8,5);px(g,'#f6f3ea',2,1,6,5);px(g,'#ffffff',3,1,3,2);px(g,'#ffffff',6,3,2,1);px(g,'#d6d0be',3,5,3,1)});
-icon('meat',g=>{px(g,'#7a2a2a',1,2,7,5);px(g,'#e0605a',2,2,6,4);px(g,'#f58a80',2,2,4,1);px(g,'#b8403a',5,4,2,1);px(g,'#ffffff',7,3,2,2);px(g,'#e8e0d0',8,4,1,1)});
 icon('mutton',g=>{px(g,'#7a2a2a',1,2,7,5);px(g,'#e0605a',2,2,6,4);px(g,'#f58a80',2,2,4,1);px(g,'#ffffff',7,3,2,2);px(g,'#e8e0d0',8,4,1,1)});
 icon('pork',g=>{px(g,'#c9707c',1,2,7,5);px(g,'#f4a6b0',2,2,6,4);px(g,'#fcc8d0',2,2,4,1);px(g,'#ffffff',7,3,2,2);px(g,'#e8e0d0',8,4,1,1)});
 icon('beef',g=>{px(g,'#5a1a22',1,2,7,5);px(g,'#a8353d',2,2,6,4);px(g,'#c94c52',2,2,4,1);px(g,'#ffffff',7,3,2,2);px(g,'#e8e0d0',8,4,1,1)});
@@ -595,10 +598,10 @@ function furnaceStep(dt){
     }
     if(b.cook){
       b.prog+=dt;
-      if(b.prog>=COOK_TIME){b.prog=COOK_TIME;if(addItem(b.cook,1)){b.cook=null;ch=true}}
+      if(b.prog>=COOK_TIME){b.prog=COOK_TIME;if(!b.out){b.out={id:b.cook,n:1};b.cook=null;ch=true}else if(b.out.id===b.cook&&b.out.n<maxOf(b.cook)){b.out.n++;b.cook=null;ch=true}}
       if(b===curF){const e=document.getElementById('ffill');if(e)e.style.width=(b.cook?b.prog/COOK_TIME*100:0)+'%'}
     }
-    if(ch&&b===curF){slots[20]=b.top;slots[21]=b.fuel;renderInv()}
+    if(ch&&b===curF){slots[20]=b.top;slots[21]=b.fuel;slots[22]=b.out;renderInv()}
   }
 }
 function drawBench(b,cx,cy,t){
@@ -614,7 +617,7 @@ function drawBench(b,cx,cy,t){
   ctx.fillStyle='#fff';ctx.fillRect(x+7,top+1,1,1);
 }
 function slotHTML(i,it){return(i<5?'<span>'+(i+1)+'</span>':'')+(it?'<img class="ico" src="'+ICONS[it.id]+'">'+(it.n>1?'<b>'+it.n+'</b>':''):'')}
-function renderInv(){if(curF){curF.top=slots[20];curF.fuel=slots[21]}slotEls.forEach((d,i)=>{d.innerHTML=slotHTML(i,slots[i]);d.title=slots[i]?ITEMS[slots[i].id].name:'';d.classList.toggle('on',i<5&&i===sel&&!invOpen)});renderCraft()}
+function renderInv(){if(curF){curF.top=slots[20];curF.fuel=slots[21];curF.out=slots[22]}slotEls.forEach((d,i)=>{d.innerHTML=slotHTML(i,slots[i]);d.classList.toggle('on',i<5&&i===sel&&!invOpen)});renderCraft()}
 function selectSlot(i){sel=i;renderInv()}
 function addItem(id,n){
   let r=n;
@@ -626,8 +629,8 @@ function addItem(id,n){
 function canTake(id){return slots.some(s=>!s||(s.id===id&&s.n<maxOf(id)))}
 function setInv(open,st,f){
   if(!open&&drag)endDrag(-1,-1);
-  if(!open&&curF){curF.top=slots[20];curF.fuel=slots[21]}
-  curF=open&&st==='furnace'?f:null;slots[20]=curF?curF.top:null;slots[21]=curF?curF.fuel:null;
+  if(!open&&curF){curF.top=slots[20];curF.fuel=slots[21];curF.out=slots[22]}
+  curF=open&&st==='furnace'?f:null;slots[20]=curF?curF.top:null;slots[21]=curF?curF.fuel:null;slots[22]=curF?curF.out||null:null;
   invOpen=open;station=open?(st||'hand'):'hand';
   grid.style.display=open?'grid':'none';
   invEl.style.pointerEvents=open?'auto':'none';
@@ -649,7 +652,7 @@ function endDrag(x,y){
   const el=document.elementFromPoint(x,y),sl=el&&el.closest?el.closest('.slot'):null,from=drag.from,it=drag.item;
   drag.ghost.remove();drag=null;
   let to=invOpen&&sl&&invEl.contains(sl)?+sl.dataset.i:from;
-  if((to===20&&!COOK[it.id])||(to===21&&it.id!=='wood'&&it.id!=='planks')||(to>=20&&!curF))to=from;
+  if((to===20&&!COOK[it.id])||(to===21&&it.id!=='wood'&&it.id!=='planks')||(to===22&&from!==22)||(to>=20&&!curF))to=from;
   const o=slots[to];
   if(!o)slots[to]=it;
   else if(o.id===it.id&&to!==from){const m=Math.min(maxOf(it.id)-o.n,it.n);o.n+=m;it.n-=m;if(it.n>0){if(!slots[from])slots[from]=it;else addItem(it.id,it.n)}}
@@ -678,12 +681,12 @@ const hasAll=r=>r.in.every(x=>countItem(x.id)>=x.n);
 function renderCraft(){
   craftEl.style.display=invOpen?'block':'none';sep.style.display=invOpen?'block':'none';if(!invOpen)return;
   if(creative){
-    craftEl.innerHTML='<h3>KREATIV · Klick = Stapel, Shift = 1×</h3>'+Object.keys(ITEMS).map(id=>
+    craftEl.innerHTML='<h3>KREATIV</h3>'+Object.keys(ITEMS).map(id=>
       '<div class="rec ok" data-c="'+id+'"><img src="'+ICONS[id]+'"><div class="t"><b>'+ITEMS[id].name+'</b><i>× '+maxOf(id)+'</i></div></div>').join('')+'<div id="cmsg"></div>';
     return;
   }
   if(station==='furnace'&&curF){
-    craftEl.innerHTML='<h3>OFEN</h3><div style="display:flex;gap:12px;align-items:center;margin-bottom:8px"><div style="display:flex;flex-direction:column;gap:8px"><div class="slot" data-i="20" title="Rohes Fleisch">'+slotHTML(20,slots[20])+'</div><div class="slot" data-i="21" title="Holz / Bretter">'+slotHTML(21,slots[21])+'</div></div><div style="flex:1;line-height:1.6">Oben: rohes Fleisch<br>Unten: Holz / Bretter<br>10 s &amp; 1 Brennstoff pro Fleisch<div style="height:8px;margin-top:6px;background:rgba(0,0,0,.4);border:2px solid rgba(255,255,255,.2)"><div id="ffill" style="height:100%;width:'+(curF.cook?curF.prog/COOK_TIME*100:0)+'%;background:#ff9a2e"></div></div></div></div>';
+    craftEl.innerHTML='<h3>OFEN</h3><div style="display:flex;gap:12px;align-items:center;margin-bottom:8px"><div style="display:flex;flex-direction:column;gap:8px"><div class="slot" data-i="20">'+slotHTML(20,slots[20])+'</div><div class="slot" data-i="21">'+slotHTML(21,slots[21])+'</div></div><div style="flex:1;line-height:1.6"><div style="height:8px;background:rgba(0,0,0,.4);border:2px solid rgba(255,255,255,.2)"><div id="ffill" style="height:100%;width:'+(curF.cook?curF.prog/COOK_TIME*100:0)+'%;background:#ff9a2e"></div></div></div><div class="slot" data-i="22">'+slotHTML(22,slots[22])+'</div></div>';
     return;
   }
   const list=RECIPES.filter(r=>r.st==='hand'||(station==='bench'&&r.st==='bench'));
@@ -699,17 +702,17 @@ function craft(r){
   for(const x of r.in)removeItem(x.id,x.n);
   if(!addItem(r.out.id,r.out.n)){
     const a=JSON.parse(snap);for(let i=0;i<NSL;i++)slots[i]=a[i];renderInv();
-    const m=document.getElementById('cmsg');if(m){m.textContent='Inventar voll!';setTimeout(()=>{if(m.isConnected)m.textContent=''},1500)}
+    const m=document.getElementById('cmsg');if(m){}
     return;
   }
   renderInv();
 }
 craftEl.addEventListener('pointerdown',e=>{if(!e.target.closest('.slot'))e.stopPropagation()});
 craftEl.addEventListener('click',e=>{const row=e.target.closest('.rec');if(!row)return;
-  if(row.dataset.c){if(!creative)return;const id=row.dataset.c;if(!addItem(id,e.shiftKey?1:maxOf(id))){const m=document.getElementById('cmsg');if(m){m.textContent='Inventar voll!';setTimeout(()=>{if(m.isConnected)m.textContent=''},1500)}}return}
+  if(row.dataset.c){if(!creative)return;const id=row.dataset.c;if(!addItem(id,e.shiftKey?1:maxOf(id))){const m=document.getElementById('cmsg');if(m){}}return}
   craft(RECIPES[+row.dataset.r])});
 /* Kreativmodus (temporär zum Testen): C+0 schaltet um */
-const cbadge=document.createElement('div');cbadge.style.cssText='position:fixed;left:10px;bottom:10px;padding:4px 8px;font:bold 12px monospace;color:#1b1b1b;background:#ffe14a;border:2px solid #1b1b1b;border-radius:4px;z-index:20;display:none;pointer-events:none';cbadge.textContent='KREATIV (C+0)';document.body.appendChild(cbadge);
+const cbadge=document.createElement('div');cbadge.style.cssText='position:fixed;left:10px;bottom:10px;padding:4px 8px;font:bold 12px monospace;color:#1b1b1b;background:#ffe14a;border:2px solid #1b1b1b;border-radius:4px;z-index:20;display:none;pointer-events:none';cbadge.textContent='KREATIV';document.body.appendChild(cbadge);
 function toggleCreative(){creative=!creative;cbadge.style.display=creative?'block':'none';renderInv()}
 
 /* ---------- Platzieren & Benutzen (Rechtsklick = platzieren, Klick auf Tüftelbank = öffnen) ---------- */
@@ -740,7 +743,7 @@ function placeAt(x,y){
   else if(slots[sel].id==='bridge')bridges.set(key(x,y),{id:'bridge',x,y});
   else{
   const q=tile(x,y);if(q.tree){felled.add(key(x,y));q.tree=0}
-  placed.set(key(x,y),slots[sel].id==='furnace'?{id:'furnace',x,y,top:null,fuel:null,cook:null,prog:0}:{id:'bench',x,y});
+  placed.set(key(x,y),slots[sel].id==='furnace'?{id:'furnace',x,y,top:null,fuel:null,out:null,cook:null,prog:0}:{id:'bench',x,y});
   }
   const s=slots[sel];s.n--;if(s.n<=0)slots[sel]=null;renderInv();
 }
@@ -757,7 +760,7 @@ addEventListener('pointerdown',e=>{
   const h=hoverTile();
   {const tb=placed.get(key(h.x,h.y));if(e.button===0&&tb&&tb.id==='tent'&&tb.root&&Math.hypot((tb.x+.5)*T-p.x,(tb.y+.5)*T-(p.y-1.5))<=2*T){startFade(()=>{inside={rx:p.x,ry:p.y};p.x=EXT.x*T+8;p.y=EXT.y*T-4;p.fx=0;p.up=true});return}}
   if(e.button===0){const it=slots[sel];if(it&&ITEMS[it.id].place&&canPlace(h.x,h.y))placeAt(h.x,h.y)}
-  else if(e.button===2){const b=placed.get(key(h.x,h.y));if(b&&b.id==='bench'&&nearBench(b))setInv(true,'bench');else if(b&&b.id==='furnace'&&nearBench(b))setInv(true,'furnace',b)}
+  else if(e.button===2){const b=placed.get(key(h.x,h.y));if(b&&b.id==='bench'&&nearBench(b))setInv(true,'bench');else if(b&&b.id==='furnace'&&nearBench(b))setInv(true,'furnace',b);else{const it=slots[sel];if(it&&FOODV[it.id]&&hunger<10){eat.on=true;eat.t=0;eat.id=it.id}}}
 });
 invEl.addEventListener('pointerdown',e=>{
   e.stopPropagation();
@@ -927,11 +930,22 @@ function mkBar(id,map,pal,n){
 }
 function setBar(fills,v){fills.forEach((f,i)=>{f.style.width=Math.max(0,Math.min(2,v-i*2))*50+'%'})}
 const heartFills=mkBar('hearts',HEART_MAP,HEART_PAL,5),foodFills=mkBar('food',FOOD_MAP,FOOD_PAL,5);
-let health=10,hunger=10,walkDist=0; /* Herzen haben noch keine Funktion; Hunger: alle 30 gelaufenen Kacheln ein halbes Symbol weniger */
+let health=10,hunger=10,walkDist=0,starveDist=0; /* Herzen haben noch keine Funktion; Hunger: alle 150 gelaufenen Kacheln ein halbes Symbol weniger */
 setBar(heartFills,health);setBar(foodFills,hunger);
+/* Essen: Rechtsklick halten mit Fleisch in der Hand, 1 Sek pro Fleisch. Roh = ½ Symbol (1), gebraten = 2 Symbole (4).
+   Überschuss wird als unsichtbarer Puffer gespeichert (hunger > 10), der zuerst abgebaut wird. Bei vollen Symbolen (hunger >= 10) kann man nicht essen. */
+const FOODV={mutton:1,pork:1,beef:1,cmutton:4,cpork:4,cbeef:4},eat={on:false,t:0,id:null};
+function eatStep(dt){
+  const it=slots[sel];
+  if(!eat.on||invOpen||curt||inside||!it||!FOODV[it.id]||hunger>=10){eat.on=false;eat.t=0;return}
+  if(eat.id!==it.id){eat.id=it.id;eat.t=0}
+  const prev=eat.t;eat.t+=dt;
+  for(const b of [.25,.5,.75])if(prev<b&&eat.t>=b)leaves(p.x,p.y-13,2,['#c8693a','#eb9a5c']);
+  if(eat.t>=1){eat.t-=1;hunger+=FOODV[it.id];setBar(foodFills,hunger);it.n--;if(it.n<=0)slots[sel]=null;renderInv()}
+}
 
 function update(dt){
-  furnaceStep(dt);
+  furnaceStep(dt);eatStep(dt);
   let ix=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
   let iy=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
   if(tv.x||tv.y){ix=tv.x;iy=tv.y}
@@ -942,13 +956,14 @@ function update(dt){
   if(p.moving){
     if(l>1){ix/=l;iy/=l}
     if(Math.abs(ix)>=Math.abs(iy)){p.fx=Math.sign(ix);p.up=false}else{p.fx=0;p.up=iy<0}
-    const sprint=!!(keys.ShiftLeft||keys.ShiftRight),mul=sprint?1.5:1; /* Shift = Sprinten, 1,5-faches Lauftempo */
+    const sprint=!!(keys.ShiftLeft||keys.ShiftRight)&&hunger>3,mul=sprint?1.5:1; /* Shift = Sprinten, 1,5-faches Lauftempo; ab 1,5 Hungersymbolen (3 Halbschritte) oder weniger kein Sprint mehr */
     const sp=72*dt*mul,ox=p.x,oy=p.y;
     const nx=p.x+ix*sp;if(!(inside?collideIn:collide)(nx,p.y))p.x=nx;
     const ny=p.y+iy*sp;if(!(inside?collideIn:collide)(p.x,ny))p.y=ny;
     p.anim+=dt*mul;
     walkDist+=Math.hypot(p.x-ox,p.y-oy)/T; /* tatsächlich gelaufene Kacheln */
-    while(walkDist>=30){walkDist-=30;if(hunger>0){hunger--;setBar(foodFills,hunger)}}
+    while(walkDist>=150){walkDist-=150;if(hunger>0){hunger--;setBar(foodFills,hunger)}}
+    if(hunger<=0){starveDist+=Math.hypot(p.x-ox,p.y-oy)/T;while(starveDist>=50){starveDist-=50;if(health>0){health--;setBar(heartFills,health)}}} /* Hunger 0: alle 50 Kacheln ein halbes Herz Schaden */
   }
   if(inside){mouse.down=false;state.tq=null;return}
   chopStep(dt);sheepStep(dt);pickupStep(dt);
@@ -1078,7 +1093,7 @@ function renderWorld(t){
   const held=slots[sel],placing=held&&ITEMS[held.id].place;
   if(hv&&placing){
     const ok=canPlace(hv.x,hv.y),gx=hv.x*T-cx,gy=hv.y*T-cy;
-    ctx.globalAlpha=.65;if(held.id==='bridge')drawBridge(gx,gy,bridgeO(hv.x,hv.y));else if(held.id==='tent')ctx.drawImage(TENT,gx-T,gy+T-64);else ctx.drawImage(BENCH,gx,gy+T-20);ctx.globalAlpha=1;
+    ctx.globalAlpha=.65;if(held.id==='bridge')drawBridge(gx,gy,bridgeO(hv.x,hv.y));else if(held.id==='tent')ctx.drawImage(TENT,gx-T,gy+T-64);else ctx.drawImage(held.id==='furnace'?FURN:BENCH,gx,gy+T-20);ctx.globalAlpha=1;
     ctx.fillStyle=ok?'rgba(80,255,120,.35)':'rgba(255,70,70,.4)';if(held.id==='tent')ctx.fillRect(gx-T,gy-3*T,3*T,4*T);else ctx.fillRect(gx,gy,T,T);
   }else if(hv){
     const pb=placed.get(key(hv.x,hv.y)),bb=bridges.get(key(hv.x,hv.y)),ok=(inRange(hv.x,hv.y)&&choppable(tile(hv.x,hv.y)))||(pb&&pb.id!=='tent'&&nearBench(pb))||(bb&&inRange(hv.x,hv.y)&&!playerOn(hv.x,hv.y));

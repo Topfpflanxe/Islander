@@ -423,7 +423,7 @@ const tInv=document.createElement('div');tInv.className='ptitle';tInv.textConten
 const sep=document.createElement('div');sep.className='sep';
 invEl.append(tInv,hrow,grid,sep,document.getElementById('craft'));
 for(let i=0;i<NSL;i++){const d=document.createElement('div');d.className='slot';d.dataset.i=i;(i<5?hrow:grid).appendChild(d);slotEls.push(d)}
-let sel=0,invOpen=false,drag=null,station='hand';
+let sel=0,invOpen=false,drag=null,station='hand',creative=false;
 const ITEMS={wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},axe:{name:'Holzaxt',max:1},stonepick:{name:'Steinspitzhacke',max:1},stoneaxe:{name:'Steinaxt',max:1},stone:{name:'Stein'},bridge:{name:'Brücke',place:true},wool:{name:'Wolle'},tent:{name:'Zelt',place:true},meat:{name:'Fleisch'}};
 const maxOf=id=>ITEMS[id].max||MAXSTACK;
 const ICONS={},ICONC={};
@@ -475,15 +475,19 @@ icon('stone',g=>{px(g,'#454b63',1,2,8,5);px(g,'#8a91a8',2,2,6,4);px(g,'#b8bfd4',
 const TENT=mk(48,64,g=>{
   const P=(c,x,y,w=1,h=1)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
   P('rgba(0,50,0,.25)',1,59,46,5);
-  P('#8a5f2e',23,0,2,6);P('#e8493c',25,0,5,3);P('#c8493c',25,3,3,1);
-  for(let y=5;y<=31;y++){ /* Dach: rote und cremefarbene Streifen */
-    const hw=Math.round(3+(y-5)*(21/26));
-    for(let x=24-hw;x<24+hw;x++){const s=Math.floor((x+(y>>3))/6)%2;P(s?'#f6f3ea':(x<24?'#b83c32':'#d4554a'),x,y)}
-    P('#5b2a22',24-hw-1,y,1,1);P('#5b2a22',24+hw,y,1,1);
+  P('#8a5f2e',23,0,2,7);P('#e8493c',25,0,5,3);P('#c8493c',25,3,3,1);
+  /* Dach mit zwei Seitenflächen: Firstlinie von hinten (24,6) nach vorne (24,30), Traufen bei x=2 und x=46 */
+  for(let y=6;y<=62;y++){
+    const w=y<=38?(y-6)*22/32:22,xl=Math.round(24-w),xr=Math.round(24+w);
+    for(let x=xl;x<xr;x++){
+      const k=Math.floor((Math.abs(x-24)-(y-6)*.6875)/5),s=((k%2)+2)%2;
+      P(s?'#f6f3ea':(x<24?'#a8382e':'#c8493c'),x,y);
+    }
+    P('#5b2a22',xl-1,y,1,1);P('#5b2a22',xr,y,1,1);
   }
-  P('#5b2a22',16,31,16,1);
-  for(let y=32;y<=62;y++){ /* Giebel vorne */
-    const hw=Math.round((y-30)*(22/32));
+  P('#5b2a22',23,6,2,1);
+  for(let y=30;y<=62;y++){ /* Giebel vorne */
+    const hw=Math.max(1,Math.round((y-30)*(22/32)));
     P('#e9e2cc',24-hw,y,hw*2,1);P('#cfc7ad',24-hw,y,2,1);P('#cfc7ad',24+hw-2,y,2,1);
     P('#5b2a22',24-hw-1,y,2,1);P('#5b2a22',24+hw-1,y,2,1);
   }
@@ -492,7 +496,7 @@ const TENT=mk(48,64,g=>{
     const hw=Math.round((y-40)*(8/21));
     P('#2a1f1a',24-hw,y,hw*2,1);P('#4a362a',24-hw,y,1,1);P('#4a362a',24+hw-1,y,1,1);
   }
-  P('#f0c985',23,40,2,1);P('#8a5f2e',2,58,2,5);P('#8a5f2e',44,58,2,5);
+  P('#8a5f2e',2,58,2,5);P('#8a5f2e',44,58,2,5);
 });
 function drawTent(b,cx,cy){ctx.drawImage(TENT,(b.x-1)*T-cx,(b.y+1)*T-64-cy)}
 const tentOk=(x,y)=>{for(let dy=-3;dy<=0;dy++)for(let dx=-1;dx<=1;dx++)if(!tileFree(x+dx,y+dy))return false;return true};
@@ -581,7 +585,6 @@ function endDrag(x,y){
 }
 /* ---------- Basteln ---------- */
 const RECIPES=[
-  {st:'bench',out:{id:'tent',n:1},in:[{id:'wool',n:16},{id:'stick',n:6},{id:'planks',n:10}]},
   {st:'hand',out:{id:'bench',n:1},in:[{id:'wood',n:4}]},
   {st:'bench',out:{id:'planks',n:2},in:[{id:'wood',n:1}]},
   {st:'bench',out:{id:'stick',n:2},in:[{id:'planks',n:2}]},
@@ -589,7 +592,8 @@ const RECIPES=[
   {st:'bench',out:{id:'axe',n:1},in:[{id:'stick',n:2},{id:'planks',n:4}]},
   {st:'bench',out:{id:'stonepick',n:1},in:[{id:'stick',n:2},{id:'stone',n:4}]},
   {st:'bench',out:{id:'stoneaxe',n:1},in:[{id:'stick',n:2},{id:'stone',n:4}]},
-  {st:'bench',out:{id:'bridge',n:1},in:[{id:'planks',n:6}]}
+  {st:'bench',out:{id:'bridge',n:1},in:[{id:'planks',n:6}]},
+  {st:'bench',out:{id:'tent',n:1},in:[{id:'wool',n:16},{id:'stick',n:6},{id:'planks',n:10}]}
 ];
 const craftEl=document.getElementById('craft');
 function countItem(id){let n=0;for(const s of slots)if(s&&s.id===id)n+=s.n;return n}
@@ -597,6 +601,11 @@ function removeItem(id,n){for(let i=NSL-1;i>=0&&n>0;i--){const s=slots[i];if(s&&
 const hasAll=r=>r.in.every(x=>countItem(x.id)>=x.n);
 function renderCraft(){
   craftEl.style.display=invOpen?'block':'none';sep.style.display=invOpen?'block':'none';if(!invOpen)return;
+  if(creative){
+    craftEl.innerHTML='<h3>KREATIV · Klick = Stapel, Shift = 1×</h3>'+Object.keys(ITEMS).map(id=>
+      '<div class="rec ok" data-c="'+id+'"><img src="'+ICONS[id]+'"><div class="t"><b>'+ITEMS[id].name+'</b><i>× '+maxOf(id)+'</i></div></div>').join('')+'<div id="cmsg"></div>';
+    return;
+  }
   const list=RECIPES.filter(r=>r.st==='hand'||(station==='bench'&&r.st==='bench'));
   craftEl.innerHTML='<h3>'+(station==='bench'?'TÜFTELBANK':'BASTELN')+'</h3>'+list.map(r=>{
     const ok=hasAll(r);
@@ -616,7 +625,12 @@ function craft(r){
   renderInv();
 }
 craftEl.addEventListener('pointerdown',e=>e.stopPropagation());
-craftEl.addEventListener('click',e=>{const row=e.target.closest('.rec');if(row)craft(RECIPES[+row.dataset.r])});
+craftEl.addEventListener('click',e=>{const row=e.target.closest('.rec');if(!row)return;
+  if(row.dataset.c){if(!creative)return;const id=row.dataset.c;if(!addItem(id,e.shiftKey?1:maxOf(id))){const m=document.getElementById('cmsg');if(m){m.textContent='Inventar voll!';setTimeout(()=>{if(m.isConnected)m.textContent=''},1500)}}return}
+  craft(RECIPES[+row.dataset.r])});
+/* Kreativmodus (temporär zum Testen): C+0 schaltet um */
+const cbadge=document.createElement('div');cbadge.style.cssText='position:fixed;left:10px;bottom:10px;padding:4px 8px;font:bold 12px monospace;color:#1b1b1b;background:#ffe14a;border:2px solid #1b1b1b;border-radius:4px;z-index:20;display:none;pointer-events:none';cbadge.textContent='KREATIV (C+0)';document.body.appendChild(cbadge);
+function toggleCreative(){creative=!creative;cbadge.style.display=creative?'block':'none';renderInv()}
 
 /* ---------- Platzieren & Benutzen (Rechtsklick = platzieren, Klick auf Tüftelbank = öffnen) ---------- */
 const INTERACT=3; /* Kacheln */
@@ -672,7 +686,7 @@ addEventListener('pointermove',e=>{if(drag){drag.ghost.style.left=e.clientX+'px'
 addEventListener('pointerup',e=>{endDrag(e.clientX,e.clientY)});
 addEventListener('pointercancel',()=>endDrag(-1,-1));
 renderInv();
-addEventListener('keydown',e=>{keys[e.code]=true;const m=/^(?:Digit|Numpad)([1-5])$/.exec(e.code);if(m)selectSlot(+m[1]-1);if(e.code==='KeyE'&&!e.repeat)toggleInv();if(e.code==='Escape'&&invOpen)toggleInv();if(e.code.startsWith('Arrow'))e.preventDefault();if(e.code==='KeyR')newWorld();if(e.code==='Equal'||e.code==='NumpadAdd')setZoom(zoom+1);if(e.code==='Minus'||e.code==='NumpadSubtract')setZoom(zoom-1)});
+addEventListener('keydown',e=>{keys[e.code]=true;if(!e.repeat&&((e.code==='KeyC'&&(keys.Digit0||keys.Numpad0))||((e.code==='Digit0'||e.code==='Numpad0')&&keys.KeyC)))toggleCreative();const m=/^(?:Digit|Numpad)([1-5])$/.exec(e.code);if(m)selectSlot(+m[1]-1);if(e.code==='KeyE'&&!e.repeat)toggleInv();if(e.code==='Escape'&&invOpen)toggleInv();if(e.code.startsWith('Arrow'))e.preventDefault();if(e.code==='KeyR')newWorld();if(e.code==='Equal'||e.code==='NumpadAdd')setZoom(zoom+1);if(e.code==='Minus'||e.code==='NumpadSubtract')setZoom(zoom-1)});
 addEventListener('keyup',e=>{keys[e.code]=false});
 const tv={x:0,y:0};let tstart=null;
 addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')tstart={x:e.clientX,y:e.clientY}});

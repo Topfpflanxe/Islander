@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Forager-Grundgerüst</title>
-<meta name="claude:search" content="Ein Pixel-Art-Spiel im Stil von Forager. Man läuft mit einer kleinen weißen Figur über eine endlose, zufällig generierte Inselwelt mit Wäldern, Einzelbäumen, Büschen und animiertem Wasser. Draufsicht, bunte 16-Pixel-Kacheln.">
+<meta name="claude:search" content="Ein Pixel-Art-Spiel im Stil von Forager. Man läuft mit einer kleinen weißen Figur über eine endlose, zufällig generierte Inselwelt mit Wäldern aus fünf Baumsorten, Büschen, Blumen, hohem Gras, kleinen und großen Steinen und animiertem Wasser. Bäume, Büsche, Gras und Blumen lassen sich abbauen, Steine noch nicht. Draufsicht, bunte 16-Pixel-Kacheln.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 html,body{margin:0;height:100%;background:#2e9bff;overflow:hidden;touch-action:none}
@@ -13,7 +13,7 @@ canvas{display:block;image-rendering:pixelated;position:absolute;left:50%;top:50
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud">WASD / Pfeiltasten · Maus: Baum gedrückt halten = fällen · R: neue Welt</div>
+<div id="hud">WASD / Pfeiltasten · Maus gedrückt halten: Bäume, Büsche, Gras &amp; Blumen abbauen · R: neue Welt</div>
 <script>
 const T=16;
 let seed=(Math.random()*1e9)|0;
@@ -60,16 +60,36 @@ function landOnly(x,y){
   if(v===undefined){const n=raw(x,y-1)+raw(x+1,y)+raw(x,y+1)+raw(x-1,y);v=raw(x,y)?n>=2:n>=3;landC.set(k,v)}
   return v;
 }
+const solid=q=>q.tree&&q.tree!==7&&q.tree!==8;
+const inner=(x,y)=>landOnly(x,y)&&landOnly(x,y-1)&&landOnly(x+1,y)&&landOnly(x,y+1)&&landOnly(x-1,y);
+/* Große 2x2-Steine: Anker links oben, selten */
+const bigC=(x,y)=>rnd(x,y,seed+21)<.002&&inner(x,y)&&inner(x+1,y)&&inner(x,y+1)&&inner(x+1,y+1);
+const bigA=(x,y)=>bigC(x,y)&&!bigC(x-1,y)&&!bigC(x,y-1)&&!bigC(x-1,y-1)&&!bigC(x+1,y-1)&&!bigC(x-1,y+1);
+/* tree-Werte: 1-5 Bäume, 6 Busch, 7 Gras, 8 Blume, 9-13 kleine Steine, 14 großer Stein (Anker), 15 großer Stein (Teilkachel) */
 function tile(x,y){
   const k=key(x,y);let t=tileC.get(k);if(t)return t;
-  t={land:landOnly(x,y),tree:0,h:rnd(x,y,seed+5),h2:rnd(x,y,seed+6),h3:rnd(x,y,seed+8),sx:0,sy:0};
-  if(t.land){
-    const inner=landOnly(x,y-1)&&landOnly(x+1,y)&&landOnly(x,y+1)&&landOnly(x-1,y);
-    if(inner){
+  t={land:landOnly(x,y),tree:0,v:0,h:rnd(x,y,seed+5),h2:rnd(x,y,seed+6),h3:rnd(x,y,seed+8),sx:0,sy:0};
+  if(t.land&&inner(x,y)){
+    let big=0;
+    for(const [a,b] of [[0,0],[-1,0],[0,-1],[-1,-1]])if(bigA(x+a,y+b)){big=a||b?15:14;break}
+    if(big)t.tree=big;
+    else{
       const forest=fbm(x*.07+300,y*.07+300,seed+3)*2.2;
       const p=Math.min(.72,Math.max(0,forest*3.2))+.014;
-      if(t.h<p){t.tree=1+Math.floor(t.h3*3);t.sx=Math.round((t.h2-.5)*4);t.sy=Math.round((t.h3*7%1-.5)*3)}
-      else if(t.h2<.012){t.tree=4;t.sx=Math.round((t.h3-.5)*2)}
+      const r=rnd(x,y,seed+40),r2=rnd(x,y,seed+41);
+      const n=(a,b,s)=>Math.max(0,fbm(x*a+b,y*a+b,s)*2.2);
+      const bn=n(.09,60,seed+31),fn=n(.11,160,seed+32),gn=n(.08,260,seed+34),rn=n(.1,360,seed+35);
+      if(t.h<p){
+        const reg=fbm(x*.035+500,y*.035+500,seed+33);
+        t.tree=1+((t.h2*7%1)<.55?Math.max(0,Math.min(4,Math.floor((reg+.5)*5))):Math.floor((t.h3*53%1)*5));
+      }else if(t.h2<.02+bn*.08+Math.max(0,forest)*.02){t.tree=6;t.v=t.h3>.5?1:0}
+      else{
+        const pR=.008+rn*.05,pF=.015+fn*.3,pG=.12+gn*.28;
+        if(r<pR)t.tree=9+Math.floor(r2*5);
+        else if(r<pR+pF){t.tree=8;t.v=Math.floor(r2*6)}
+        else if(r<pR+pF+pG){t.tree=7;const tall=gn>.12?r2>.25:r2>.92;t.v=tall?2+Math.floor(r2*37%3):Math.floor(r2*37%2)}
+      }
+      if(t.tree){t.sx=Math.round((t.h2-.5)*4);t.sy=Math.round((t.h3*7%1-.5)*3)}
     }
   }
   if(felled.has(k))t.tree=0;
@@ -81,33 +101,108 @@ function tile(x,y){
 /* ---------- Sprites ---------- */
 function mk(w,h,fn){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'));return c}
 const px=(g,col,x,y,w=1,h=1)=>{g.fillStyle=col;g.fillRect(x,y,w,h)};
+/* Nadelbaum, 22x26 */
 function pine(pal,mh){
-  return mk(16,24,g=>{
-    px(g,'#7a4a24',7,21,2,3);px(g,'#5a3318',8,21,1,3);
-    for(const [y0,y1,m] of [[1,8,mh[0]],[7,14,mh[1]],[12,21,mh[2]]]){
+  return mk(22,26,g=>{
+    px(g,'#7a4a24',10,23,3,3);px(g,'#5a3318',12,23,1,3);
+    for(const [y0,y1,m] of [[0,9,mh[0]],[7,16,mh[1]],[13,24,mh[2]]]){
       for(let y=y0;y<y1;y++){
-        const t=(y-y0)/(y1-y0-1),hw=Math.max(1,Math.round(1+t*(m-1))),l=8-hw,r=8+hw;
+        const t=(y-y0)/(y1-y0-1),hw=Math.max(1,Math.round(1+t*(m-1))),l=11-hw,r=11+hw;
         if(y===y1-1){px(g,pal.dark,l,y,r-l);continue}
         px(g,pal.dark,l,y);px(g,pal.dark,r-1,y);
-        for(let x=l+1;x<r-1;x++)px(g,x<7?pal.light:(x>=r-3?pal.shade:pal.mid),x,y);
+        for(let x=l+1;x<r-1;x++)px(g,x<10?pal.light:(x>=r-3?pal.shade:pal.mid),x,y);
       }
     }
   });
 }
+/* Laubbaum, 22x26 */
+function oak(pal,tr,blobs,o={}){
+  return mk(22,26,g=>{
+    px(g,tr[0],9,16,4,10);px(g,tr[1],11,16,2,10);px(g,tr[0],8,24,1,2);px(g,tr[0],13,24,1,2);
+    if(o.birch)for(const y of [18,21,24])px(g,'#3a3a44',9+(y%2)*2,y,2,1);
+    for(let y=0;y<22;y++)for(let x=0;x<22;x++){
+      let d=9;for(const [cx,cy,rx,ry] of blobs)d=Math.min(d,Math.hypot((x-cx)/rx,(y-cy)/ry));
+      if(d>=1)continue;
+      const l=(x-11)*.5+(y-9)*.9,hs=ih(x,y,5)%9===0;
+      px(g,d>.82?pal.dark:((l<-4||(hs&&l<4))?pal.light:(l>5?pal.shade:pal.mid)),x,y);
+    }
+    if(o.fruit)for(const [x,y] of [[5,10],[14,6],[16,13],[8,15]]){px(g,'#d42a2a',x,y,2,2);px(g,'#ff8a8a',x,y)}
+  });
+}
 const pals=[
   {dark:'#1f6b2c',mid:'#3fae45',light:'#62cc55',shade:'#2c8a3a'},
-  {dark:'#1b6a3a',mid:'#38a85a',light:'#5cc874',shade:'#278a47'},
-  {dark:'#2a6a24',mid:'#4aa83a',light:'#74c94a',shade:'#358a2c'}
+  {dark:'#1b6a3a',mid:'#38a85a',light:'#5cc874',shade:'#278a47'}
 ];
-const pineS=[pine(pals[0],[3,5,6]),pine(pals[1],[3,4,6]),pine(pals[2],[2,4,5])];
-const bushS=mk(16,14,g=>{
+const birchP={dark:'#3a7a2a',mid:'#6cc04a',light:'#9be065',shade:'#4a9a36'};
+const autP={dark:'#a8461f',mid:'#e8742a',light:'#ffa23a',shade:'#c95a22'};
+const oakP=pals[0],treePal=[pals[0],pals[1],oakP,birchP,autP];
+const treeS=[
+  pine(pals[0],[4,7,9]),
+  pine(pals[1],[3,6,8]),
+  oak(oakP,['#7a4a24','#5a3318'],[[11,9,10,9],[5,12,5,6],[17,12,5,6]],{fruit:1}),
+  oak(birchP,['#ecece4','#c4c4b8'],[[11,8,7,9],[7,12,5,6],[15,11,5,6]],{birch:1}),
+  oak(autP,['#7a4a24','#5a3318'],[[11,9,10,8],[6,11,6,6],[16,12,6,6]])
+];
+treeS.forEach(c=>c.ox=-3);
+const bush=berry=>mk(16,14,g=>{
   for(let y=0;y<14;y++)for(let x=0;x<16;x++){
     const d=Math.hypot((x-7.5)/7,(y-8)/5.5);
     if(d<1)px(g,d>.8?'#1f6b2c':(x<7&&y<8?'#62cc55':(x>9?'#2c8a3a':'#3fae45')),x,y);
   }
-  px(g,'#ff7a3a',4,7,2,2);px(g,'#ff7a3a',9,5,2,2);px(g,'#ff7a3a',10,9,2,2);
+  if(berry){px(g,'#ff7a3a',4,7,2,2);px(g,'#ff7a3a',9,5,2,2);px(g,'#ff7a3a',10,9,2,2)}
+  else{px(g,'#86e060',5,6,2,1);px(g,'#86e060',9,8,2,1)}
 });
-const flowerCols=['#ff4a4a','#ffffff','#4a7bff','#ffd23a'];
+const bushS=[bush(1),bush(0)];
+/* Gras: 0-1 kurz, 2-4 hoch */
+function grass(H,bl,tall){return mk(16,H,g=>{for(const [bx,h,ln] of bl)for(let i=0;i<h;i++){const y=H-1-i,x=bx+Math.round(ln*i/h),c=i<2?'#2f8a22':(i>=h-2?'#86e060':'#3fae45');px(g,c,x,y);if(tall)px(g,i<2?'#27761c':'#2f8a22',x+1,y)}})}
+const grassS=[
+  grass(8,[[3,5,-1],[6,7,0],[9,6,1],[12,4,1]]),
+  grass(8,[[4,6,-1],[7,4,0],[10,7,1]]),
+  grass(16,[[2,10,-2],[5,14,-1],[8,12,0],[11,15,1],[13,9,2]],1),
+  grass(16,[[3,13,-1],[6,10,0],[9,15,1],[12,11,2]],1),
+  grass(16,[[2,9,-1],[4,12,0],[7,15,-1],[10,11,1],[12,15,2],[14,8,1]],1)
+];
+const FC=['#ff4a4a','#ffffff','#4a7bff','#ffd23a','#ff8ad0','#b45cff'];
+const flowerS=FC.map(c=>mk(16,12,g=>{
+  for(const [x,y] of [[4,6],[10,3],[13,8]]){
+    px(g,'#2f9a22',x,y+2,1,10-y);px(g,'#3fae45',x+1,y+5,2,1);
+    px(g,c,x-1,y,3,1);px(g,c,x,y-1,1,3);
+    px(g,c===FC[3]?'#ff9a1a':'#ffd23a',x,y);
+  }
+}));
+/* Steine */
+function rock(w,h,pal,o={}){
+  return mk(w,h,g=>{
+    const cx=(w-1)/2,cy=h*.55,rx=w/2,ry=h*.52;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const dx=(x-cx)/rx,dy=(y-cy)/ry;
+      const d=Math.hypot(dx,dy>0?dy*1.1:dy)+(rnd(x,y,o.s||1)-.5)*.14;
+      if(d>=1)continue;
+      const l=-dx*.6-dy*.8;
+      let c=d>.78?pal.dark:(l>.3?pal.light:(l<-.3?pal.shade:pal.mid));
+      if(o.moss&&dy<-.15&&d<.85&&rnd(x,y,3)<.8)c=l>.2?'#7ad04a':'#4fb03a';
+      px(g,c,x,y);
+    }
+    for(const [a,b,n] of o.cr||[])for(let i=0;i<n;i++)px(g,pal.dark,a+(i>>1),b+i);
+    px(g,'#dfe4f2',Math.round(cx-rx*.4),Math.round(cy-ry*.55),2,1);
+  });
+}
+const GR={dark:'#454b63',mid:'#8a91a8',light:'#b8bfd4',shade:'#6a7190'};
+const BR={dark:'#5e3f2e',mid:'#a07856',light:'#cfa57c',shade:'#80573d'};
+const SL={dark:'#2a2f45',mid:'#555d80',light:'#8089aa',shade:'#3f4666'};
+const pad=c=>mk(16,14,g=>g.drawImage(c,(16-c.width)>>1,14-c.height));
+const rockS=[
+  pad(rock(14,11,GR,{s:1})),
+  pad(rock(11,13,GR,{s:2,cr:[[4,3,5]]})),
+  pad(rock(16,12,GR,{s:3,moss:1})),
+  pad(rock(15,10,BR,{s:4,cr:[[8,2,4]]})),
+  mk(16,14,g=>{g.drawImage(rock(11,10,SL,{s:5}),0,4);g.drawImage(rock(6,5,SL,{s:6}),10,9)})
+];
+const bigS=mk(32,28,g=>{g.drawImage(rock(32,22,GR,{s:7,moss:1,cr:[[12,8,7],[22,10,5]]}),0,6);g.drawImage(rock(14,12,GR,{s:8,cr:[[6,3,4]]}),4,0)});
+const sprOf=q=>{const k=q.tree;return k<=5?treeS[k-1]:k===6?bushS[q.v]:k===7?grassS[q.v]:k===8?flowerS[q.v]:k<14?rockS[k-9]:bigS};
+const choppable=q=>q.tree>=1&&q.tree<=8&&!q.fallAt;
+const needOf=k=>k===6?5:10; /* Sekunden: Baum 10, Busch halb so lang */
+const leafC=q=>{const k=q.tree;return k<=5?[treePal[k-1].mid,treePal[k-1].light]:k===8?[FC[q.v],'#3fae45']:['#3fae45','#7ee05a']};
 
 /* ---------- Spieler ---------- */
 const p={x:0,y:0,moving:false,anim:0,fx:0,up:false,swing:0,hx:8,hy:1,chop:null};
@@ -117,7 +212,7 @@ function spawn(){
     if(Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;
     if(1){
       let ok=true;
-      for(let a=-2;a<=2&&ok;a++)for(let b=-2;b<=2;b++){const t=tile(dx+a,dy+b);if(!t.land||t.tree){ok=false;break}}
+      for(let a=-2;a<=2&&ok;a++)for(let b=-2;b<=2;b++){const t=tile(dx+a,dy+b);if(!t.land||solid(t)){ok=false;break}}
       if(ok){p.x=dx*T+8;p.y=dy*T+12;cam.x=p.x-W/2;cam.y=p.y-H/2;return}
     }
   }
@@ -128,10 +223,14 @@ function collide(px_,py_){
   const l=px_-4,r=px_+4,t=py_-3,b=py_;
   const tx0=Math.floor(l/T),tx1=Math.floor(r/T),ty0=Math.floor(t/T),ty1=Math.floor(b/T);
   for(let ty=ty0;ty<=ty1;ty++)for(let tx=tx0;tx<=tx1;tx++)if(!tile(tx,ty).land)return true;
-  for(let ty=ty0-1;ty<=ty1+1;ty++)for(let tx=tx0-1;tx<=tx1+1;tx++){
-    const q=tile(tx,ty);if(!q.tree||q.fallAt)continue;
+  for(let ty=ty0-2;ty<=ty1+1;ty++)for(let tx=tx0-2;tx<=tx1+1;tx++){
+    const q=tile(tx,ty),k=q.tree;if(!k||q.fallAt||k===7||k===8||k===15)continue;
     const base=ty*T+T+q.sy,bx=tx*T+q.sx;
-    const rl=q.tree===4?bx+3:bx+6,rr=q.tree===4?bx+13:bx+10,rt=base-(q.tree===4?7:4),rb=base;
+    let rl,rr,rt=base-6,rb=base;
+    if(k<=5){rl=bx+6;rr=bx+10;rt=base-4}
+    else if(k===6){rl=bx+3;rr=bx+13;rt=base-7}
+    else if(k<14){rl=bx+3;rr=bx+13}
+    else{rl=bx;rr=bx+32;rt=ty*T+8;rb=ty*T+32}
     if(r>rl&&l<rr&&b>rt&&t<rb)return true;
   }
   return false;
@@ -150,33 +249,36 @@ addEventListener('blur',()=>{mouse.down=false});
 document.documentElement.addEventListener('mouseleave',()=>{mouse.in=false;mouse.down=false});
 function hoverTile(){const r=cv.getBoundingClientRect();return{x:Math.floor((Math.round(cam.x)+(mouse.x-r.left)/S)/T),y:Math.floor((Math.round(cam.y)+(mouse.y-r.top)/S)/T)}}
 function inRange(tx,ty){return Math.max(Math.abs(tx-Math.floor(p.x/T)),Math.abs(ty-Math.floor((p.y-1.5)/T)))<=2}
-function leaves(x,y,n){for(let i=0;i<n;i++)parts.push({x:x+(Math.random()-.5)*10,y:y+(Math.random()-.5)*6+8,z:6+Math.random()*8,vx:(Math.random()-.5)*34,vy:(Math.random()-.5)*10,vz:10+Math.random()*24,age:0,c:Math.random()<.5?'#3fae45':'#62cc55'})}
-function hit(t){const q=t.q;q.hitAt=gt;p.swing=1;leaves(t.x*T+8+q.sx,t.y*T+T+q.sy-16,3)}
+function leaves(x,y,n,cols=['#3fae45','#62cc55']){for(let i=0;i<n;i++)parts.push({x:x+(Math.random()-.5)*10,y:y+(Math.random()-.5)*6+8,z:6+Math.random()*8,vx:(Math.random()-.5)*34,vy:(Math.random()-.5)*10,vz:10+Math.random()*24,age:0,c:Math.random()<.5?cols[0]:cols[1]})}
+function hit(t){const q=t.q;q.hitAt=gt;p.swing=1;leaves(t.x*T+8+q.sx,t.y*T+T+q.sy-sprOf(q).height*.6,3,leafC(q))}
 function fell(t){
   const q=t.q;q.fallAt=gt;q.hitAt=gt;state.tq=null;falling.push({q,k:key(t.x,t.y)});
   const bx=t.x*T+8+q.sx,by=t.y*T+T+q.sy-3;
-  leaves(bx,by-16,10);
-  const a0=Math.random()*Math.PI*2;
-  for(let i=0;i<2;i++){
+  leaves(bx,by-sprOf(q).height*.6,10,leafC(q));
+  const n=q.tree===6?1:2,a0=Math.random()*Math.PI*2; /* Busch: 1 Holz, Baum: 2 */
+  for(let i=0;i<n;i++){
     const a=a0+i*(Math.PI+(Math.random()-.5)*1.2);
     let r=11+Math.random()*6,gx,gy;
     for(;;){gx=bx+Math.cos(a)*r;gy=by+Math.sin(a)*r*.6;if(r<=5||landOnly(Math.floor(gx/T),Math.floor(gy/T)))break;r-=3}
     items.push({x:bx,y:by,z:8,vz:58,vx:(gx-bx)/.56,vy:(gy-by)/.56,fly:true,b:0});
   }
 }
+/* Gras & Blumen: ein Schlag, kein Drop */
+function pick(t){const q=t.q;leaves(t.x*T+8+q.sx,t.y*T+T+q.sy-4,6,leafC(q));q.tree=0;felled.add(key(t.x,t.y));state.tq=null}
 function chopStep(dt){
   p.swing=Math.max(0,p.swing-dt*3.5);
   let tgt=null;
-  if(mouse.in){const h=hoverTile(),q=tile(h.x,h.y);if(q.tree>=1&&q.tree<=3&&!q.fallAt&&inRange(h.x,h.y))tgt={q,x:h.x,y:h.y}}
+  if(mouse.in){const h=hoverTile(),q=tile(h.x,h.y);if(choppable(q)&&inRange(h.x,h.y))tgt={q,x:h.x,y:h.y}}
   p.chop=null;
   if(tgt&&mouse.down){
     const q=tgt.q;
-    if(state.tq!==q){state.tq=q;state.hitT=.45}
+    const small=q.tree>=7;if(state.tq!==q){state.tq=q;state.hitT=small?.3:.45}
     const ex=tgt.x*T+8+q.sx-p.x,ey=tgt.y*T+8-(p.y-6),l=Math.hypot(ex,ey)||1;
     p.chop={dx:ex/l,dy:ey/l};
     if(!p.moving){if(Math.abs(ex)>=Math.abs(ey)){p.fx=Math.sign(ex);p.up=false}else{p.fx=0;p.up=ey<0}}
     q.dmg=(q.dmg||0)+dt;state.hitT+=dt;
-    if(q.dmg>=10)fell(tgt);
+    if(small){if(state.hitT>=.5){hit(tgt);pick(tgt)}}
+    else if(q.dmg>=needOf(q.tree))fell(tgt);
     else if(state.hitT>=.5){state.hitT-=.5;hit(tgt)}
   }else state.tq=null;
   let hx=p.fx<0?-8:8,hy=1;
@@ -267,11 +369,6 @@ function render(t){
       ctx.fillStyle=q.h<.5?'#69d036':'#64c932';ctx.fillRect(sx,sy,T,T);
       if(q.h2<.3){ctx.fillStyle='#58b928';ctx.fillRect(sx+1+Math.floor(q.h*997)%13,sy+1+Math.floor(q.h2*97)%13,2,1)}
       if(q.h3>.5&&q.h3<.58){ctx.fillStyle='#8be85a';ctx.fillRect(sx+2+Math.floor(q.h*313)%11,sy+2+Math.floor(q.h2*131)%11,1,2)}
-      if(!q.tree&&q.h3<.025){
-        const c=flowerCols[Math.floor(q.h*4000)%4],fx=sx+4+Math.floor(q.h2*8),fy=sy+4+Math.floor(q.h*8%1*8);
-        ctx.fillStyle='#2f9a22';ctx.fillRect(fx+1,fy+2,1,3);
-        ctx.fillStyle=c;ctx.fillRect(fx,fy,3,2);ctx.fillStyle='#ffd23a';ctx.fillRect(fx+1,fy,1,1);
-      }
       const o=landOnly(x,y-1)?0:lap;
       if(o){ctx.fillStyle='#2e9bff';ctx.fillRect(sx,sy,T,o)}
       ctx.fillStyle='#dcf58a';
@@ -309,7 +406,7 @@ function render(t){
   const list=[];
   for(let y=y0-2;y<=y1;y++)for(let x=x0-1;x<=x1+1;x++){
     const q=tile(x,y);
-    if(q.tree)list.push({y:y*T+T+q.sy,q,x:x*T+q.sx-cx,b:y*T+T+q.sy-cy,h:q.h});
+    if(q.tree&&q.tree!==15){const by=q.tree===14?(y+2)*T:y*T+T+q.sy;list.push({y:by,q,x:x*T+q.sx-cx,b:by-cy,h:q.h})}
   }
   const bars=[];
   for(const it of items)if(it.x>cx-16&&it.x<cx+W+16&&it.y>cy-16&&it.y<cy+H+16)list.push({y:it.y,item:it});
@@ -318,25 +415,27 @@ function render(t){
   for(const o of list){
     if(o.player){drawPlayer(Math.round(p.x-cx),Math.round(p.y-cy),t);continue}
     if(o.item){drawItem(o.item,cx,cy,t);continue}
-    const q=o.q;
+    const q=o.q,k=q.tree,sp=sprOf(q),w0=sp.width,h0=sp.height,ox=o.x+(sp.ox||0),age=t-(q.hitAt||-9);
     ctx.fillStyle='rgba(0,60,0,.2)';
-    if(q.tree===4){ctx.fillRect(o.x+3,o.b-3,10,3);ctx.drawImage(bushS,o.x,o.b-14);continue}
-    const spr=pineS[q.tree-1],age=t-(q.hitAt||-9);
+    if(k<=5)ctx.fillRect(o.x+3,o.b-3,10,3);
+    else if(k===6)ctx.fillRect(o.x+2,o.b-3,12,3);
+    else if(k>=9&&k<14)ctx.fillRect(o.x+1,o.b-3,14,3);
+    else if(k===14)ctx.fillRect(o.x+1,o.b-3,30,3);
     if(q.fallAt){
       const f=Math.min(1,(t-q.fallAt)/.5),s=1-f*f;
       const shk=Math.round(Math.sin(age*45)*Math.max(0,1-age/.3)*3);
-      ctx.fillRect(o.x+3,o.b-3,Math.max(1,Math.round(10*s)),3);
-      const w=Math.max(1,Math.round(16*s)),h=Math.max(1,Math.round(24*s));
+      const w=Math.max(1,Math.round(w0*s)),h=Math.max(1,Math.round(h0*s));
       ctx.globalAlpha=Math.max(0,1-f*f);
-      ctx.drawImage(spr,0,0,16,24,Math.round(o.x+8-w/2+shk*s),o.b-h,w,h);
+      ctx.drawImage(sp,0,0,w0,h0,Math.round(ox+w0/2-w/2+shk*s),o.b-h,w,h);
       ctx.globalAlpha=1;
       continue;
     }
-    const kk=Math.max(0,1-age/.4),shk=Math.round(Math.sin(age*45)*kk*2.5),sw=Math.round(Math.sin(t*1.2+o.h*40)*.8);
-    ctx.fillRect(o.x+3,o.b-3,10,3);
-    ctx.drawImage(spr,0,12,16,12,o.x+Math.round(shk/2),o.b-12,16,12);
-    ctx.drawImage(spr,0,0,16,12,o.x+sw+shk,o.b-24,16,12);
-    if(q.dmg>0&&t-(q.hitAt||0)<2.5)bars.push({x:o.x+2,y:o.b-29,f:Math.min(1,q.dmg/10)});
+    const kk=Math.max(0,1-age/.4),shk=Math.round(Math.sin(age*45)*kk*2.5);
+    const sw=k<=5?Math.round(Math.sin(t*1.2+o.h*40)*.8):(k===7||k===8)?Math.round(Math.sin(t*1.6+o.h*40)*.9):0;
+    const hh=h0>>1;
+    ctx.drawImage(sp,0,hh,w0,h0-hh,ox+Math.round(shk/2),o.b-(h0-hh),w0,h0-hh);
+    ctx.drawImage(sp,0,0,w0,hh,ox+sw+shk,o.b-h0,w0,hh);
+    if(q.dmg>0&&k<=6&&t-(q.hitAt||0)<2.5)bars.push({x:o.x+2,y:o.b-h0-3,f:Math.min(1,q.dmg/needOf(k))});
   }
   for(const b of bars){
     ctx.fillStyle='#1c2a3a';ctx.fillRect(b.x-1,b.y-1,14,4);
@@ -350,7 +449,7 @@ function render(t){
   ctx.globalAlpha=1;
   const hv=mouse.in?hoverTile():null;
   if(hv){
-    const ok=inRange(hv.x,hv.y)&&tile(hv.x,hv.y).tree>=1&&tile(hv.x,hv.y).tree<=3&&!tile(hv.x,hv.y).fallAt;
+    const ok=inRange(hv.x,hv.y)&&choppable(tile(hv.x,hv.y));
     const d=ok?Math.round(Math.sin(t*5)*.5+.5):0,L=3;
     const ax=hv.x*T-cx-d,ay=hv.y*T-cy-d,bx2=hv.x*T-cx+T+d,by2=hv.y*T-cy+T+d;
     ctx.fillStyle='rgba(0,0,0,.3)';

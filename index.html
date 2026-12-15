@@ -19,12 +19,22 @@ canvas{display:block;image-rendering:pixelated;position:absolute;left:50%;top:50
 .slot b{position:absolute;right:3px;bottom:1px;font:bold 12px monospace;pointer-events:none}
 .slot.ghost{position:fixed;z-index:30;pointer-events:none;background:none;border-color:transparent;transform:translate(-50%,-50%)}
 #hotbar.open .slot{cursor:grab}
+#craft{position:fixed;right:14px;top:50%;transform:translateY(-50%);width:min(240px,42vw);max-height:80vh;overflow:auto;display:none;box-sizing:border-box;padding:10px;background:rgba(15,22,40,.8);border-radius:8px;box-shadow:0 0 0 2px rgba(0,0,0,.35);font:12px/1.3 monospace;color:#fff;user-select:none;-webkit-user-select:none;z-index:10}
+#craft h3{margin:0 0 8px;font:bold 13px monospace;color:#ffe14a}
+.rec{display:flex;align-items:center;gap:8px;padding:6px;margin-bottom:6px;background:rgba(255,255,255,.08);border:2px solid transparent;border-radius:5px}
+.rec.ok{cursor:pointer}.rec.ok:hover{border-color:#ffe14a;background:rgba(255,225,74,.18)}
+.rec.no{opacity:.45;cursor:not-allowed}
+.rec img{width:40px;height:32px;image-rendering:pixelated;flex:none}
+.rec .t{flex:1}.rec .t b{display:block;font-size:12px;margin-bottom:2px}.rec .t i{font-style:normal;opacity:.95}
+.rec .miss{color:#ff8a7a}
+#cmsg{min-height:14px;margin-top:2px;color:#ff8a7a;font-weight:bold}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hotbar"></div>
-<div id="hud">WASD / Pfeiltasten · Maus gedrückt halten: Bäume, Büsche, Gras &amp; Blumen abbauen · Mausrad: Slot wechseln · Strg+Mausrad / +/−: Zoom · E: Inventar · R: neue Welt</div>
+<div id="craft"></div>
+<div id="hud">WASD / Pfeiltasten · Maus gedrückt halten: Bäume, Büsche, Gras &amp; Blumen abbauen · Mausrad: Slot wechseln · Strg+Mausrad / +/−: Zoom · E: Inventar &amp; Basteln · Rechtsklick: Platzieren · Klick auf Tüftelbank: öffnen · R: neue Welt</div>
 <script>
 const T=16;
 let seed=(Math.random()*1e9)|0;
@@ -231,9 +241,10 @@ const rockS=[
 ];
 const bigS=mk(32,28,g=>{g.drawImage(rock(32,22,GR,{s:7,moss:1,cr:[[12,8,7],[22,10,5]]}),0,6);g.drawImage(rock(14,12,GR,{s:8,cr:[[6,3,4]]}),4,0)});
 const sprOf=q=>{const k=q.tree;return k<=5?treeS[k-1]:k===6?bushS[q.v]:k===7?grassS[q.v]:k===8?flowerS[q.v]:k<14?rockS[k-9]:bigS};
-const choppable=q=>q.tree>=1&&q.tree<=8&&!q.fallAt;
-const needOf=k=>k===6?5:10; /* Sekunden: Baum 10, Busch halb so lang */
-const leafC=q=>{const k=q.tree;return k<=5?[treePal[k-1].mid,treePal[k-1].light]:k===8?[FC[q.v],'#3fae45']:['#3fae45','#7ee05a']};
+const holdingPick=()=>{const h=slots[sel];return !!h&&h.id==='pickaxe'};
+const choppable=q=>!q.fallAt&&((q.tree>=1&&q.tree<=8)||(q.tree>=9&&q.tree<=13&&holdingPick()));
+const needOf=k=>k===6?5:k>=9?3:10; /* Sekunden: Baum 10, Busch halb so lang */
+const leafC=q=>{const k=q.tree;if(k>=9)return['#8a91a8','#b8bfd4'];return k<=5?[treePal[k-1].mid,treePal[k-1].light]:k===8?[FC[q.v],'#3fae45']:['#3fae45','#7ee05a']};
 
 /* ---------- Spieler ---------- */
 const p={x:0,y:0,moving:false,anim:0,fx:0,up:false,swing:0,hx:8,hy:1,chop:null};
@@ -248,12 +259,12 @@ function spawn(){
     }
   }
 }
-function newWorld(){seed=(Math.random()*1e9)|0;rawC.clear();landC.clear();tileC.clear();felled.clear();items.length=0;parts.length=0;falling.length=0;state.tq=null;spawn()}
+function newWorld(){seed=(Math.random()*1e9)|0;rawC.clear();landC.clear();tileC.clear();felled.clear();items.length=0;placed.clear();parts.length=0;falling.length=0;state.tq=null;spawn()}
 
 function collide(px_,py_){
   const l=px_-4,r=px_+4,t=py_-3,b=py_;
   const tx0=Math.floor(l/T),tx1=Math.floor(r/T),ty0=Math.floor(t/T),ty1=Math.floor(b/T);
-  for(let ty=ty0;ty<=ty1;ty++)for(let tx=tx0;tx<=tx1;tx++)if(!tile(tx,ty).land)return true;
+  for(let ty=ty0;ty<=ty1;ty++)for(let tx=tx0;tx<=tx1;tx++)if(!tile(tx,ty).land||placed.has(key(tx,ty)))return true;
   for(let ty=ty0-2;ty<=ty1+1;ty++)for(let tx=tx0-2;tx<=tx1+1;tx++){
     const q=tile(tx,ty),k=q.tree;if(!k||q.fallAt||k===7||k===8||k===15)continue;
     const base=ty*T+T+q.sy,bx=tx*T+q.sx;
@@ -272,7 +283,7 @@ function collide(px_,py_){
 let gt=0;
 const mouse={x:0,y:0,down:false,in:false};
 const state={tq:null,hitT:0};
-const items=[],parts=[],falling=[],felled=new Set();
+const items=[],parts=[],falling=[],felled=new Set(),placed=new Map();
 addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){mouse.x=e.clientX;mouse.y=e.clientY;mouse.in=true}});
 addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button===0){mouse.x=e.clientX;mouse.y=e.clientY;mouse.in=true;mouse.down=true}});
 addEventListener('pointerup',e=>{if(e.pointerType==='mouse')mouse.down=false});
@@ -292,18 +303,26 @@ function fell(t){
     const a=a0+i*(Math.PI+(Math.random()-.5)*1.2);
     let r=11+Math.random()*6,gx,gy;
     for(;;){gx=bx+Math.cos(a)*r;gy=by+Math.sin(a)*r*.6;if(r<=5||landOnly(Math.floor(gx/T),Math.floor(gy/T)))break;r-=3}
-    items.push({x:bx,y:by,z:8,vz:58,vx:(gx-bx)/.56,vy:(gy-by)/.56,fly:true,b:0});
+    items.push({id:'wood',x:bx,y:by,z:8,vz:58,vx:(gx-bx)/.56,vy:(gy-by)/.56,fly:true,b:0});
   }
+}
+/* Kleiner Stein: mit Spitzhacke mehrere Schläge, droppt 1 Stein */
+function mine(t){
+  const q=t.q,bx=t.x*T+8+q.sx,by=t.y*T+T+q.sy-3;
+  leaves(bx,by-6,9,leafC(q));q.tree=0;felled.add(key(t.x,t.y));state.tq=null;
+  const a=Math.random()*Math.PI*2;let r=10,gx,gy;
+  for(;;){gx=bx+Math.cos(a)*r;gy=by+Math.sin(a)*r*.6;if(r<=5||landOnly(Math.floor(gx/T),Math.floor(gy/T)))break;r-=3}
+  items.push({id:'stone',x:bx,y:by,z:8,vz:58,vx:(gx-bx)/.56,vy:(gy-by)/.56,fly:true,b:0});
 }
 /* Gras & Blumen: ein Schlag, kein Drop */
 function pick(t){const q=t.q;leaves(t.x*T+8+q.sx,t.y*T+T+q.sy-4,6,leafC(q));q.tree=0;felled.add(key(t.x,t.y));state.tq=null}
-/* Holz im 1er-Radius (1 Kachel) automatisch einsammeln: erst anziehen, dann ins Inventar */
+/* Holz & Steine im 1er-Radius (1 Kachel) automatisch einsammeln: erst anziehen, dann ins Inventar */
 function pickupStep(dt){
   for(let i=items.length-1;i>=0;i--){
-    const it=items[i];if(it.fly||!canTake('wood'))continue;
+    const it=items[i];if(it.fly||!canTake(it.id))continue;
     const dx=p.x-it.x,dy=p.y-it.y,d=Math.hypot(dx,dy);
     if(d>T)continue;
-    if(d<4){if(addItem('wood',1))items.splice(i,1);continue}
+    if(d<4){if(addItem(it.id,1))items.splice(i,1);continue}
     const st=Math.min(d,130*dt);it.x+=dx/d*st;it.y+=dy/d*st;
   }
 }
@@ -314,13 +333,13 @@ function chopStep(dt){
   p.chop=null;
   if(tgt&&mouse.down){
     const q=tgt.q;
-    const small=q.tree>=7;if(state.tq!==q){state.tq=q;state.hitT=small?.3:.45}
+    const small=q.tree===7||q.tree===8,rock=q.tree>=9;if(state.tq!==q){state.tq=q;state.hitT=small?.3:.45}
     const ex=tgt.x*T+8+q.sx-p.x,ey=tgt.y*T+8-(p.y-6),l=Math.hypot(ex,ey)||1;
     p.chop={dx:ex/l,dy:ey/l};
     if(!p.moving){if(Math.abs(ex)>=Math.abs(ey)){p.fx=Math.sign(ex);p.up=false}else{p.fx=0;p.up=ey<0}}
     q.dmg=(q.dmg||0)+dt;state.hitT+=dt;
     if(small){if(state.hitT>=.5){hit(tgt);pick(tgt)}}
-    else if(q.dmg>=needOf(q.tree))fell(tgt);
+    else if(q.dmg>=needOf(q.tree)){if(rock)mine(tgt);else fell(tgt)}
     else if(state.hitT>=.5){state.hitT-=.5;hit(tgt)}
   }else state.tq=null;
   let hx=p.fx<0?-8:8,hy=1;
@@ -336,7 +355,13 @@ function drawHand(sx,sy,t){
     const wind=state.tq&&mouse.down?-3*Math.min(1,state.hitT/.5):0;
     const off=wind+5*p.swing;x+=p.chop.dx*off;y+=p.chop.dy*off;
   }
-  x=Math.round(x)-2;y=Math.round(y)-2;
+  x=Math.round(x);y=Math.round(y);
+  if(holdingPick()){
+    let a=p.fx<0?-.5:.5;
+    if(p.chop){const wind=state.tq&&mouse.down?Math.min(1,state.hitT/.5):0;a=Math.atan2(p.chop.dx,-p.chop.dy)-.9*wind+.7*p.swing}
+    ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.drawImage(PICK,-6,-11);ctx.restore();return;
+  }
+  x-=2;y-=2;
   ctx.fillStyle='#aab2cf';ctx.fillRect(x,y,4,4);
   ctx.fillStyle='#8f97b8';ctx.fillRect(x+3,y,1,4);ctx.fillRect(x,y+3,4,1);
 }
@@ -344,6 +369,7 @@ function drawItem(it,cx,cy,t){
   const x=Math.round(it.x-cx),y=Math.round(it.y-cy);
   const zz=Math.round(it.z+(it.fly?0:1+Math.sin(t*3+it.x*.37)));
   ctx.fillStyle='rgba(0,50,0,.25)';ctx.fillRect(x-4,y-1,8,2);
+  if(it.id==='stone'){ctx.fillStyle='#454b63';ctx.fillRect(x-4,y-5-zz,8,5);ctx.fillStyle='#8a91a8';ctx.fillRect(x-3,y-5-zz,6,4);ctx.fillStyle='#b8bfd4';ctx.fillRect(x-3,y-5-zz,3,1);ctx.fillStyle='#6a7190';ctx.fillRect(x+1,y-2-zz,2,1);return}
   ctx.fillStyle='#7a4a24';ctx.fillRect(x-4,y-4-zz,8,4);
   ctx.fillStyle='#e8b46a';ctx.fillRect(x-3,y-3-zz,6,2);
   ctx.fillStyle='#f6d08a';ctx.fillRect(x-3,y-3-zz,6,1);
@@ -356,28 +382,69 @@ const MAXSTACK=99,NSL=20,slots=new Array(NSL).fill(null);
 const invEl=document.getElementById('hotbar'),hrow=document.createElement('div'),grid=document.createElement('div'),slotEls=[];
 hrow.id='hrow';grid.id='grid';invEl.append(hrow,grid);
 for(let i=0;i<NSL;i++){const d=document.createElement('div');d.className='slot';d.dataset.i=i;(i<5?hrow:grid).appendChild(d);slotEls.push(d)}
-let sel=0,invOpen=false,drag=null;
-const ICONS={wood:(()=>{const c=document.createElement('canvas');c.width=10;c.height=8;const g=c.getContext('2d');
-  g.fillStyle='#7a4a24';g.fillRect(1,2,8,4);g.fillStyle='#e8b46a';g.fillRect(2,3,6,2);g.fillStyle='#f6d08a';g.fillRect(2,3,6,1);g.fillStyle='#c98f4a';g.fillRect(4,4,2,1);return c.toDataURL()})()};
+let sel=0,invOpen=false,drag=null,station='hand';
+const ITEMS={wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},stone:{name:'Stein'}};
+const maxOf=id=>ITEMS[id].max||MAXSTACK;
+const ICONS={};
+function icon(id,fn){const c=document.createElement('canvas');c.width=10;c.height=8;fn(c.getContext('2d'));ICONS[id]=c.toDataURL()}
+icon('wood',g=>{px(g,'#7a4a24',1,2,8,4);px(g,'#e8b46a',2,3,6,2);px(g,'#f6d08a',2,3,6,1);px(g,'#c98f4a',4,4,2,1)});
+icon('planks',g=>{for(const y of [1,3,5]){px(g,'#c8964f',1,y,8,2);px(g,'#e6bd7a',1,y,8,1);px(g,'#8a5f2e',1,y+1,1,1)}px(g,'#7a4a24',1,7,8,1)});
+icon('stick',g=>{for(let i=0;i<6;i++){px(g,'#8a5f2e',1+i,6-i);px(g,'#c8964f',2+i,6-i);px(g,'#8a5f2e',3+i,7-i);px(g,'#c8964f',4+i,7-i)}});
+icon('bench',g=>{px(g,'#f0c985',0,1,10,1);px(g,'#d9a964',0,2,10,2);px(g,'#8a5f2e',0,4,10,1);px(g,'#5b3a1c',1,5,2,3);px(g,'#5b3a1c',7,5,2,3);px(g,'#5fe8ff',4,0,2,1);px(g,'#2f6fcf',6,2,3,1)});
+icon('pickaxe',g=>{for(let i=0;i<6;i++){px(g,'#8a5f2e',1+i,7-i);px(g,'#c8964f',2+i,7-i)}px(g,'#7a4a24',4,0,5,1);px(g,'#e6bd7a',3,1,6,1);px(g,'#c8964f',8,2,2,2);px(g,'#c8964f',2,2,2,2);px(g,'#7a4a24',9,4);px(g,'#7a4a24',2,4)});
+icon('stone',g=>{px(g,'#454b63',1,2,8,5);px(g,'#8a91a8',2,2,6,4);px(g,'#b8bfd4',2,2,3,1);px(g,'#6a7190',6,5,2,1)});
+/* Spitzhacke in der Hand: 12x12, zeigt nach oben, Griff unten bei (6,11) */
+const PICK=mk(12,12,g=>{
+  px(g,'#7a4a24',3,0,6,1);px(g,'#e6bd7a',2,1,8,1);px(g,'#c8964f',1,2,10,1);px(g,'#8a5f2e',0,2,1,1);px(g,'#8a5f2e',11,2,1,1);
+  px(g,'#c8964f',0,3,2,1);px(g,'#c8964f',10,3,2,1);px(g,'#7a4a24',0,4,1,1);px(g,'#7a4a24',11,4,1,1);
+  px(g,'#5b3a1c',5,3,2,1);
+  for(let y=4;y<12;y++){px(g,'#8a5f2e',5,y);px(g,'#c8964f',6,y)}
+});
+/* Tüftelbank: 16x20, Kristall wird live darüber gezeichnet (schwebt + leuchtet) */
+const BENCH=mk(16,20,g=>{
+  px(g,'#5b3a1c',1,13,3,7);px(g,'#7a4a24',1,13,1,7);px(g,'#5b3a1c',12,13,3,7);px(g,'#7a4a24',12,13,1,7);
+  px(g,'#3b2410',1,19,3,1);px(g,'#3b2410',12,19,3,1);
+  px(g,'#6b4423',4,16,8,1);px(g,'#4a2f17',4,17,8,1);
+  px(g,'#d9a964',0,6,16,5);px(g,'#f0c985',0,6,16,1);
+  px(g,'#c08f4e',2,8,5,1);px(g,'#c08f4e',9,9,5,1);px(g,'#c08f4e',4,10,3,1);
+  px(g,'#a8743a',0,11,16,3);px(g,'#c08f4e',0,11,16,1);px(g,'#6b4423',0,13,16,1);
+  px(g,'#6b4423',0,6,1,8);px(g,'#6b4423',15,6,1,8);
+  px(g,'#5fe8ff',3,12);px(g,'#5fe8ff',7,12);px(g,'#5fe8ff',12,12);px(g,'#2a9fc4',8,12);
+  px(g,'#7a4a24',2,8,3,1);px(g,'#9aa3c7',5,7,2,3);px(g,'#cdd3ee',5,7,2,1);
+  px(g,'#2f6fcf',10,7,4,3);px(g,'#a9d3ff',11,8,2,1);px(g,'#a9d3ff',11,9,1,1);
+  px(g,'#6b4423',7,5,2,1);
+});
+function drawBench(b,cx,cy,t){
+  const x=b.x*T-cx,y=b.y*T+T-cy;
+  ctx.fillStyle='rgba(0,50,0,.28)';ctx.fillRect(x,y-3,T,4);
+  ctx.drawImage(BENCH,x,y-20);
+  const bob=Math.round(Math.sin(t*2.2+b.x)),top=y-19+bob;
+  ctx.fillStyle='rgba(95,232,255,'+(.16+.12*Math.sin(t*3+b.y))+')';ctx.fillRect(x+5,top-1,6,6);
+  ctx.fillStyle='#c8faff';ctx.fillRect(x+7,top,2,1);
+  ctx.fillStyle='#5fe8ff';ctx.fillRect(x+6,top+1,4,2);
+  ctx.fillStyle='#2a9fc4';ctx.fillRect(x+7,top+3,2,1);
+  ctx.fillStyle='#fff';ctx.fillRect(x+7,top+1,1,1);
+}
 function slotHTML(i,it){return(i<5?'<span>'+(i+1)+'</span>':'')+(it?'<img class="ico" src="'+ICONS[it.id]+'">'+(it.n>1?'<b>'+it.n+'</b>':''):'')}
-function renderInv(){slotEls.forEach((d,i)=>{d.innerHTML=slotHTML(i,slots[i]);d.classList.toggle('on',i<5&&i===sel)})}
+function renderInv(){slotEls.forEach((d,i)=>{d.innerHTML=slotHTML(i,slots[i]);d.title=slots[i]?ITEMS[slots[i].id].name:'';d.classList.toggle('on',i<5&&i===sel)});renderCraft()}
 function selectSlot(i){sel=i;renderInv()}
 function addItem(id,n){
   let r=n;
-  for(let i=0;i<NSL&&r>0;i++){const s=slots[i];if(s&&s.id===id&&s.n<MAXSTACK){const m=Math.min(MAXSTACK-s.n,r);s.n+=m;r-=m}}
-  for(let i=0;i<NSL&&r>0;i++){if(!slots[i]){const m=Math.min(MAXSTACK,r);slots[i]={id,n:m};r-=m}}
+  for(let i=0;i<NSL&&r>0;i++){const s=slots[i];if(s&&s.id===id&&s.n<maxOf(id)){const m=Math.min(maxOf(id)-s.n,r);s.n+=m;r-=m}}
+  for(let i=0;i<NSL&&r>0;i++){if(!slots[i]){const m=Math.min(maxOf(id),r);slots[i]={id,n:m};r-=m}}
   if(r<n)renderInv();
   return r===0;
 }
-function canTake(id){return slots.some(s=>!s||(s.id===id&&s.n<MAXSTACK))}
-function toggleInv(){
-  invOpen=!invOpen;
-  if(!invOpen&&drag)endDrag(-1,-1);
-  grid.style.display=invOpen?'grid':'none';
-  invEl.style.pointerEvents=invOpen?'auto':'none';
-  invEl.classList.toggle('open',invOpen);
-  mouse.down=false;state.tq=null;
+function canTake(id){return slots.some(s=>!s||(s.id===id&&s.n<maxOf(id)))}
+function setInv(open,st){
+  invOpen=open;station=open?(st||'hand'):'hand';
+  if(!open&&drag)endDrag(-1,-1);
+  grid.style.display=open?'grid':'none';
+  invEl.style.pointerEvents=open?'auto':'none';
+  invEl.classList.toggle('open',open);
+  mouse.down=false;state.tq=null;renderCraft();
 }
+function toggleInv(){setInv(!invOpen)}
 function endDrag(x,y){
   if(!drag)return;
   const el=document.elementFromPoint(x,y),sl=el&&el.closest?el.closest('.slot'):null,from=drag.from,it=drag.item;
@@ -385,10 +452,67 @@ function endDrag(x,y){
   let to=invOpen&&sl&&invEl.contains(sl)?+sl.dataset.i:from;
   const o=slots[to];
   if(!o)slots[to]=it;
-  else if(o.id===it.id&&to!==from){const m=Math.min(MAXSTACK-o.n,it.n);o.n+=m;it.n-=m;if(it.n>0){if(!slots[from])slots[from]=it;else addItem(it.id,it.n)}}
+  else if(o.id===it.id&&to!==from){const m=Math.min(maxOf(it.id)-o.n,it.n);o.n+=m;it.n-=m;if(it.n>0){if(!slots[from])slots[from]=it;else addItem(it.id,it.n)}}
   else{slots[to]=it;if(!slots[from])slots[from]=o;else addItem(o.id,o.n)}
   renderInv();
 }
+/* ---------- Basteln ---------- */
+const RECIPES=[
+  {st:'hand',out:{id:'bench',n:1},in:[{id:'wood',n:6}]},
+  {st:'bench',out:{id:'planks',n:2},in:[{id:'wood',n:1}]},
+  {st:'bench',out:{id:'stick',n:2},in:[{id:'planks',n:1}]},
+  {st:'bench',out:{id:'pickaxe',n:1},in:[{id:'stick',n:2},{id:'wood',n:4}]}
+];
+const craftEl=document.getElementById('craft');
+function countItem(id){let n=0;for(const s of slots)if(s&&s.id===id)n+=s.n;return n}
+function removeItem(id,n){for(let i=NSL-1;i>=0&&n>0;i--){const s=slots[i];if(s&&s.id===id){const m=Math.min(s.n,n);s.n-=m;n-=m;if(s.n<=0)slots[i]=null}}}
+const hasAll=r=>r.in.every(x=>countItem(x.id)>=x.n);
+function renderCraft(){
+  craftEl.style.display=invOpen?'block':'none';if(!invOpen)return;
+  const list=RECIPES.filter(r=>r.st==='hand'||(station==='bench'&&r.st==='bench'));
+  craftEl.innerHTML='<h3>'+(station==='bench'?'Tüftelbank':'Basteln')+'</h3>'+list.map(r=>{
+    const ok=hasAll(r);
+    return '<div class="rec '+(ok?'ok':'no')+'" data-r="'+RECIPES.indexOf(r)+'"><img src="'+ICONS[r.out.id]+'"><div class="t"><b>'+(r.out.n>1?r.out.n+'× ':'')+ITEMS[r.out.id].name+'</b><i>'+
+      r.in.map(x=>'<span class="'+(countItem(x.id)<x.n?'miss':'')+'">'+x.n+'× '+ITEMS[x.id].name+'</span>').join(' + ')+'</i></div></div>';
+  }).join('')+'<div id="cmsg"></div>';
+}
+function craft(r){
+  if(!hasAll(r))return;
+  const snap=JSON.stringify(slots);
+  for(const x of r.in)removeItem(x.id,x.n);
+  if(!addItem(r.out.id,r.out.n)){
+    const a=JSON.parse(snap);for(let i=0;i<NSL;i++)slots[i]=a[i];renderInv();
+    const m=document.getElementById('cmsg');if(m){m.textContent='Inventar voll!';setTimeout(()=>{if(m.isConnected)m.textContent=''},1500)}
+    return;
+  }
+  renderInv();
+}
+craftEl.addEventListener('pointerdown',e=>e.stopPropagation());
+craftEl.addEventListener('click',e=>{const row=e.target.closest('.rec');if(row)craft(RECIPES[+row.dataset.r])});
+
+/* ---------- Platzieren & Benutzen (Rechtsklick = platzieren, Klick auf Tüftelbank = öffnen) ---------- */
+const INTERACT=2; /* Kacheln */
+const nearBench=b=>Math.hypot((b.x+.5)*T-p.x,(b.y+.5)*T-(p.y-1.5))<=INTERACT*T;
+function tileFree(x,y){
+  const q=tile(x,y);
+  if(!q.land||(q.tree&&q.tree!==7&&q.tree!==8)||placed.has(key(x,y)))return false;
+  const l=p.x-4,r=p.x+4,t=p.y-3,b=p.y; /* nicht in den Spieler hinein */
+  return !(r>x*T&&l<x*T+T&&b>y*T&&t<y*T+T);
+}
+const canPlace=(x,y)=>tileFree(x,y)&&inRange(x,y);
+function placeAt(x,y){
+  const q=tile(x,y);if(q.tree){felled.add(key(x,y));q.tree=0}
+  placed.set(key(x,y),{id:'bench',x,y});
+  const s=slots[sel];s.n--;if(s.n<=0)slots[sel]=null;renderInv();
+}
+addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('pointerdown',e=>{
+  if(e.pointerType!=='mouse'||invOpen)return;
+  mouse.x=e.clientX;mouse.y=e.clientY;mouse.in=true;
+  const h=hoverTile();
+  if(e.button===0){const b=placed.get(key(h.x,h.y));if(b&&nearBench(b))setInv(true,'bench')}
+  else if(e.button===2){const it=slots[sel];if(it&&ITEMS[it.id].place&&canPlace(h.x,h.y))placeAt(h.x,h.y)}
+});
 invEl.addEventListener('pointerdown',e=>{
   e.stopPropagation();
   if(!invOpen||e.button!==0)return;
@@ -414,6 +538,7 @@ function update(dt){
   let ix=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
   let iy=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
   if(tv.x||tv.y){ix=tv.x;iy=tv.y}
+  if(invOpen){ix=0;iy=0} /* Inventar offen: nicht laufen */
   const l=Math.hypot(ix,iy);
   p.moving=l>.15;
   if(p.moving){
@@ -502,12 +627,14 @@ function render(t){
     if(q.tree&&q.tree!==15){const by=q.tree===14?(y+2)*T:y*T+T+q.sy;list.push({y:by,q,x:x*T+q.sx-cx,b:by-cy,h:q.h})}
   }
   const bars=[];
+  for(const b of placed.values())if(b.x*T+T>cx&&b.x*T<cx+W&&b.y*T+T>cy-8&&b.y*T<cy+H+24)list.push({y:(b.y+1)*T-1,bench:b});
   for(const it of items)if(it.x>cx-16&&it.x<cx+W+16&&it.y>cy-16&&it.y<cy+H+16)list.push({y:it.y,item:it});
   list.push({y:p.y,player:true});
   list.sort((a,b)=>a.y-b.y);
   for(const o of list){
     if(o.player){drawPlayer(Math.round(p.x-cx),Math.round(p.y-cy),t);continue}
     if(o.item){drawItem(o.item,cx,cy,t);continue}
+    if(o.bench){drawBench(o.bench,cx,cy,t);continue}
     const q=o.q,k=q.tree,sp=sprOf(q),w0=sp.width,h0=sp.height,ox=o.x+(sp.ox||0),age=t-(q.hitAt||-9);
     ctx.fillStyle='rgba(0,60,0,.2)';
     if(k<=5)ctx.fillRect(o.x+3,o.b-3,10,3);
@@ -528,7 +655,7 @@ function render(t){
     const hh=h0>>1;
     ctx.drawImage(sp,0,hh,w0,h0-hh,ox+Math.round(shk/2),o.b-(h0-hh),w0,h0-hh);
     ctx.drawImage(sp,0,0,w0,hh,ox+sw+shk,o.b-h0,w0,hh);
-    if(q.dmg>0&&k<=6&&t-(q.hitAt||0)<2.5)bars.push({x:o.x+2,y:o.b-h0-3,f:Math.min(1,q.dmg/needOf(k))});
+    if(q.dmg>0&&(k<=6||k>=9)&&t-(q.hitAt||0)<2.5)bars.push({x:o.x+2,y:o.b-h0-3,f:Math.min(1,q.dmg/needOf(k))});
   }
   for(const b of bars){
     ctx.fillStyle='#1c2a3a';ctx.fillRect(b.x-1,b.y-1,14,4);
@@ -541,8 +668,13 @@ function render(t){
   }
   ctx.globalAlpha=1;
   const hv=mouse.in&&!invOpen?hoverTile():null;
-  if(hv){
-    const ok=inRange(hv.x,hv.y)&&choppable(tile(hv.x,hv.y));
+  const held=slots[sel],placing=held&&ITEMS[held.id].place;
+  if(hv&&placing){
+    const ok=canPlace(hv.x,hv.y),gx=hv.x*T-cx,gy=hv.y*T-cy;
+    ctx.globalAlpha=.65;ctx.drawImage(BENCH,gx,gy+T-20);ctx.globalAlpha=1;
+    ctx.fillStyle=ok?'rgba(80,255,120,.35)':'rgba(255,70,70,.4)';ctx.fillRect(gx,gy,T,T);
+  }else if(hv){
+    const pb=placed.get(key(hv.x,hv.y)),ok=(inRange(hv.x,hv.y)&&choppable(tile(hv.x,hv.y)))||(pb&&nearBench(pb));
     const d=ok?Math.round(Math.sin(t*5)*.5+.5):0,L=3;
     const ax=hv.x*T-cx-d,ay=hv.y*T-cy-d,bx2=hv.x*T-cx+T+d,by2=hv.y*T-cy+T+d;
     ctx.fillStyle='rgba(0,0,0,.3)';

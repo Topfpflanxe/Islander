@@ -26,7 +26,7 @@ canvas{display:block;image-rendering:pixelated;position:absolute;left:50%;top:50
 .slot b{position:absolute;right:3px;bottom:1px;font:bold 12px monospace;pointer-events:none}
 .slot.ghost{position:fixed;z-index:30;pointer-events:none;background:none;border-color:transparent;transform:translate(-50%,-50%)}
 #hotbar.open .slot{cursor:grab}
-#craft{display:none;width:264px;box-sizing:border-box;font:13px/1.3 monospace;color:#fff;user-select:none;-webkit-user-select:none;pointer-events:auto}
+#craft{display:none;width:264px;max-height:min(270px,40vh);overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#5b7bc0 transparent;padding-right:4px;box-sizing:border-box;font:13px/1.3 monospace;color:#fff;user-select:none;-webkit-user-select:none;pointer-events:auto}
 #craft h3{margin:0 0 8px;font:bold 14px monospace;color:#ffe14a;text-shadow:0 2px 0 rgba(0,0,0,.5);letter-spacing:1px}
 .rec{display:flex;align-items:center;gap:10px;padding:8px;margin-bottom:8px;background:rgba(0,0,0,.28);border:3px solid rgba(255,255,255,.12);border-radius:6px}
 .rec.ok{cursor:pointer}.rec.ok:hover{border-color:#ffe14a;background:rgba(255,225,74,.18)}
@@ -67,6 +67,7 @@ function wheelStep(st,e,thr,gap){
 addEventListener('wheel',e=>{
   e.preventDefault();
   if(e.ctrlKey){const d=wheelStep(wz,e,40,110);if(d)setZoom(zoom+(d<0?1:-1))}
+  else if(invOpen){const dy=e.deltaMode===1?e.deltaY*33:e.deltaMode===2?e.deltaY*300:e.deltaY;craftEl.scrollTop+=dy}
   else{const d=wheelStep(wh,e,40,60);if(d)selectSlot((sel+d+5)%5)}
 },{passive:false});
 
@@ -268,12 +269,12 @@ function spawn(){
     }
   }
 }
-function newWorld(){seed=(Math.random()*1e9)|0;rawC.clear();landC.clear();tileC.clear();felled.clear();items.length=0;placed.clear();parts.length=0;falling.length=0;state.tq=null;spawn()}
+function newWorld(){seed=(Math.random()*1e9)|0;rawC.clear();landC.clear();tileC.clear();felled.clear();items.length=0;placed.clear();bridges.clear();parts.length=0;falling.length=0;state.tq=null;spawn()}
 
 function collide(px_,py_){
   const l=px_-4,r=px_+4,t=py_-3,b=py_;
   const tx0=Math.floor(l/T),tx1=Math.floor(r/T),ty0=Math.floor(t/T),ty1=Math.floor(b/T);
-  for(let ty=ty0;ty<=ty1;ty++)for(let tx=tx0;tx<=tx1;tx++)if(!tile(tx,ty).land||placed.has(key(tx,ty)))return true;
+  for(let ty=ty0;ty<=ty1;ty++)for(let tx=tx0;tx<=tx1;tx++)if((!tile(tx,ty).land&&!bridges.has(key(tx,ty)))||placed.has(key(tx,ty)))return true;
   for(let ty=ty0-2;ty<=ty1+1;ty++)for(let tx=tx0-2;tx<=tx1+1;tx++){
     const q=tile(tx,ty),k=q.tree;if(!k||q.fallAt||k===7||k===8||k===15)continue;
     const base=ty*T+T+q.sy,bx=tx*T+q.sx;
@@ -292,7 +293,7 @@ function collide(px_,py_){
 let gt=0;
 const mouse={x:0,y:0,down:false,in:false};
 const state={tq:null,hitT:0};
-const items=[],parts=[],falling=[],felled=new Set(),placed=new Map();
+const items=[],parts=[],falling=[],felled=new Set(),placed=new Map(),bridges=new Map();
 addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){mouse.x=e.clientX;mouse.y=e.clientY;mouse.in=true}});
 addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button===0){mouse.x=e.clientX;mouse.y=e.clientY;mouse.in=true;mouse.down=true}});
 addEventListener('pointerup',e=>{if(e.pointerType==='mouse')mouse.down=false});
@@ -324,15 +325,16 @@ function mine(t){
   items.push({id:'stone',x:bx,y:by,z:8,vz:58,vx:(gx-bx)/.56,vy:(gy-by)/.56,fly:true,b:0});
 }
 /* Tüftelbank: Linksklick halten (2 Sekunden) baut sie ab und gibt sie zurück */
-const BENCH_NEED=2;
+const BENCH_NEED=2,BRIDGE_NEED=1;
+const playerOn=(x,y)=>p.x+4>x*T&&p.x-4<x*T+T&&p.y>y*T&&p.y-3<y*T+T; /* Spieler steht auf der Kachel */
 function hitBench(t){const b=t.b;b.hitAt=gt;p.swing=1;leaves(t.x*T+8,t.y*T+T-8,4,['#c8964f','#e6bd7a'])}
 function breakBench(t){
   const b=t.b,bx=t.x*T+8,by=t.y*T+T-3;
   leaves(bx,by-8,12,['#c8964f','#e6bd7a']);
-  placed.delete(key(t.x,t.y));state.tq=null;
+  (b.id==='bridge'?bridges:placed).delete(key(t.x,t.y));state.tq=null;
   const a=Math.random()*Math.PI*2;let r=10,gx,gy;
   for(;;){gx=bx+Math.cos(a)*r;gy=by+Math.sin(a)*r*.6;if(r<=5||landOnly(Math.floor(gx/T),Math.floor(gy/T)))break;r-=3}
-  items.push({id:'bench',x:bx,y:by,z:8,vz:58,vx:(gx-bx)/.56,vy:(gy-by)/.56,fly:true,b:0});
+  items.push({id:b.id,x:bx,y:by,z:8,vz:58,vx:(gx-bx)/.56,vy:(gy-by)/.56,fly:true,b:0});
 }
 /* Gras & Blumen: ein Schlag, kein Drop */
 function pick(t){const q=t.q;leaves(t.x*T+8+q.sx,t.y*T+T+q.sy-4,6,leafC(q));q.tree=0;felled.add(key(t.x,t.y));state.tq=null}
@@ -350,8 +352,8 @@ function chopStep(dt){
   p.swing=Math.max(0,p.swing-dt*3.5);
   let tgt=null,bt=null;
   if(mouse.in&&!invOpen){
-    const h=hoverTile(),b=placed.get(key(h.x,h.y));
-    if(b){if(inRange(h.x,h.y))bt={b,x:h.x,y:h.y}}
+    const h=hoverTile(),hk=key(h.x,h.y),b=placed.get(hk)||bridges.get(hk);
+    if(b){if(inRange(h.x,h.y)&&!(b.id==='bridge'&&playerOn(h.x,h.y)))bt={b,x:h.x,y:h.y}}
     else if(!holdingPlaceable()){const q=tile(h.x,h.y);if(choppable(q)&&inRange(h.x,h.y))tgt={q,x:h.x,y:h.y}}
   }
   p.chop=null;
@@ -362,7 +364,7 @@ function chopStep(dt){
     p.chop={dx:ex/l,dy:ey/l};
     if(!p.moving){if(Math.abs(ex)>=Math.abs(ey)){p.fx=Math.sign(ex);p.up=false}else{p.fx=0;p.up=ey<0}}
     b.dmg=(b.dmg||0)+dt;state.hitT+=dt;
-    if(b.dmg>=BENCH_NEED)breakBench(bt);
+    if(b.dmg>=(b.id==='bridge'?BRIDGE_NEED:BENCH_NEED))breakBench(bt);
     else if(state.hitT>=.5){state.hitT-=.5;hitBench(bt)}
   }else if(tgt&&mouse.down){
     const q=tgt.q;
@@ -404,7 +406,7 @@ function drawItem(it,cx,cy,t){
   const zz=Math.round(it.z+(it.fly?0:1+Math.sin(t*3+it.x*.37)));
   ctx.fillStyle='rgba(0,50,0,.25)';ctx.fillRect(x-4,y-1,8,2);
   if(it.id==='stone'){ctx.fillStyle='#454b63';ctx.fillRect(x-4,y-5-zz,8,5);ctx.fillStyle='#8a91a8';ctx.fillRect(x-3,y-5-zz,6,4);ctx.fillStyle='#b8bfd4';ctx.fillRect(x-3,y-5-zz,3,1);ctx.fillStyle='#6a7190';ctx.fillRect(x+1,y-2-zz,2,1);return}
-  if(it.id==='bench'){const im=ICONC.bench;ctx.drawImage(im,x-5,y-8-zz);return}
+  if(it.id==='bench'||it.id==='bridge'){const im=ICONC[it.id];ctx.drawImage(im,x-5,y-8-zz);return}
   ctx.fillStyle='#7a4a24';ctx.fillRect(x-4,y-4-zz,8,4);
   ctx.fillStyle='#e8b46a';ctx.fillRect(x-3,y-3-zz,6,2);
   ctx.fillStyle='#f6d08a';ctx.fillRect(x-3,y-3-zz,6,1);
@@ -421,7 +423,7 @@ const sep=document.createElement('div');sep.className='sep';
 invEl.append(tInv,hrow,grid,sep,document.getElementById('craft'));
 for(let i=0;i<NSL;i++){const d=document.createElement('div');d.className='slot';d.dataset.i=i;(i<5?hrow:grid).appendChild(d);slotEls.push(d)}
 let sel=0,invOpen=false,drag=null,station='hand';
-const ITEMS={wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},axe:{name:'Holzaxt',max:1},stone:{name:'Stein'}};
+const ITEMS={wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},axe:{name:'Holzaxt',max:1},stone:{name:'Stein'},bridge:{name:'Brücke',place:true}};
 const maxOf=id=>ITEMS[id].max||MAXSTACK;
 const ICONS={},ICONC={};
 function icon(id,fn,w=10,h=8){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'));ICONS[id]=c.toDataURL();ICONC[id]=c}
@@ -457,6 +459,7 @@ icon('stick',g=>{for(let i=0;i<6;i++){px(g,'#8a5f2e',1+i,6-i);px(g,'#c8964f',2+i
 icon('bench',g=>{px(g,'#f0c985',0,1,10,1);px(g,'#d9a964',0,2,10,2);px(g,'#8a5f2e',0,4,10,1);px(g,'#5b3a1c',1,5,2,3);px(g,'#5b3a1c',7,5,2,3);px(g,'#5fe8ff',4,0,2,1);px(g,'#2f6fcf',6,2,3,1)});
 icon('pickaxe',g=>{g.drawImage(PICK,2,0)},20,16);
 icon('axe',g=>{g.drawImage(AXE,2,0)},20,16);
+icon('bridge',g=>{px(g,'#6b4423',0,2,10,1);px(g,'#6b4423',0,5,10,1);for(const x of [1,4,7]){px(g,'#d9a964',x,1,2,6);px(g,'#f0c985',x,1,2,1);px(g,'#a8743a',x,6,2,1)}});
 icon('stone',g=>{px(g,'#454b63',1,2,8,5);px(g,'#8a91a8',2,2,6,4);px(g,'#b8bfd4',2,2,3,1);px(g,'#6a7190',6,5,2,1)});
 /* Tüftelbank: 16x20, Kristall wird live darüber gezeichnet (schwebt + leuchtet) */
 const BENCH=mk(16,20,g=>{
@@ -472,6 +475,24 @@ const BENCH=mk(16,20,g=>{
   px(g,'#2f6fcf',10,7,4,3);px(g,'#a9d3ff',11,8,2,1);px(g,'#a9d3ff',11,9,1,1);
   px(g,'#6b4423',7,5,2,1);
 });
+/* Steg-Kachel: 3 Planken hintereinander, unten durch zwei Balken verbunden */
+function drawBridge(sx,sy,o){
+  const v=o==='v';
+  ctx.fillStyle='rgba(10,50,110,.3)';
+  if(v)ctx.fillRect(sx+3,sy,12,T);else ctx.fillRect(sx,sy+3,T,12);
+  ctx.fillStyle='#6b4423';
+  if(v){ctx.fillRect(sx+4,sy,2,T);ctx.fillRect(sx+10,sy,2,T)}else{ctx.fillRect(sx,sy+4,T,2);ctx.fillRect(sx,sy+10,T,2)}
+  const pos=[0,5,10],len=[4,4,5];
+  for(let i=0;i<3;i++){
+    const a=pos[i],w=len[i];
+    const X=v?sx+2:sx+a,Y=v?sy+a:sy+2,W=v?12:w,H=v?w:12;
+    ctx.fillStyle='#d9a964';ctx.fillRect(X,Y,W,H);
+    ctx.fillStyle='#f0c985';if(v)ctx.fillRect(X,Y,W,1);else ctx.fillRect(X,Y,1,H);
+    ctx.fillStyle='#a8743a';if(v)ctx.fillRect(X,Y+H-1,W,1);else ctx.fillRect(X+W-1,Y,1,H);
+    ctx.fillStyle='#6b4423';
+    if(v){ctx.fillRect(X+2,Y+1,1,1);ctx.fillRect(X+8,Y+1,1,1)}else{ctx.fillRect(X+1,Y+2,1,1);ctx.fillRect(X+1,Y+8,1,1)}
+  }
+}
 function drawBench(b,cx,cy,t){
   const bage=t-(b.hitAt||-9);
   const x=b.x*T-cx+(bage<.18?Math.round(Math.sin(bage*70)*1.2):0),y=b.y*T+T-cy;
@@ -485,7 +506,7 @@ function drawBench(b,cx,cy,t){
   ctx.fillStyle='#fff';ctx.fillRect(x+7,top+1,1,1);
 }
 function slotHTML(i,it){return(i<5?'<span>'+(i+1)+'</span>':'')+(it?'<img class="ico" src="'+ICONS[it.id]+'">'+(it.n>1?'<b>'+it.n+'</b>':''):'')}
-function renderInv(){slotEls.forEach((d,i)=>{d.innerHTML=slotHTML(i,slots[i]);d.title=slots[i]?ITEMS[slots[i].id].name:'';d.classList.toggle('on',i<5&&i===sel)});renderCraft()}
+function renderInv(){slotEls.forEach((d,i)=>{d.innerHTML=slotHTML(i,slots[i]);d.title=slots[i]?ITEMS[slots[i].id].name:'';d.classList.toggle('on',i<5&&i===sel&&!invOpen)});renderCraft()}
 function selectSlot(i){sel=i;renderInv()}
 function addItem(id,n){
   let r=n;
@@ -501,9 +522,18 @@ function setInv(open,st){
   grid.style.display=open?'grid':'none';
   invEl.style.pointerEvents=open?'auto':'none';
   invEl.classList.toggle('open',open);
-  mouse.down=false;state.tq=null;renderCraft();
+  mouse.down=false;state.tq=null;renderInv();
 }
 function toggleInv(){setInv(!invOpen)}
+/* Shift+Klick: Hotbar <-> Inventar. Erst auf passende Stapel, dann in den ersten freien Slot */
+function shiftMove(i){
+  const it=slots[i];if(!it)return;
+  const a=i<5?5:0,b=i<5?NSL:5;
+  for(let j=a;j<b&&it.n>0;j++){const s=slots[j];if(s&&s.id===it.id&&s.n<maxOf(it.id)){const m=Math.min(maxOf(it.id)-s.n,it.n);s.n+=m;it.n-=m}}
+  for(let j=a;j<b&&it.n>0;j++){if(!slots[j]){slots[j]={id:it.id,n:it.n};it.n=0}}
+  if(it.n<=0)slots[i]=null;
+  renderInv();
+}
 function endDrag(x,y){
   if(!drag)return;
   const el=document.elementFromPoint(x,y),sl=el&&el.closest?el.closest('.slot'):null,from=drag.from,it=drag.item;
@@ -521,7 +551,8 @@ const RECIPES=[
   {st:'bench',out:{id:'planks',n:2},in:[{id:'wood',n:1}]},
   {st:'bench',out:{id:'stick',n:2},in:[{id:'planks',n:2}]},
   {st:'bench',out:{id:'pickaxe',n:1},in:[{id:'stick',n:2},{id:'planks',n:4}]},
-  {st:'bench',out:{id:'axe',n:1},in:[{id:'stick',n:2},{id:'planks',n:4}]}
+  {st:'bench',out:{id:'axe',n:1},in:[{id:'stick',n:2},{id:'planks',n:4}]},
+  {st:'bench',out:{id:'bridge',n:1},in:[{id:'planks',n:6}]}
 ];
 const craftEl=document.getElementById('craft');
 function countItem(id){let n=0;for(const s of slots)if(s&&s.id===id)n+=s.n;return n}
@@ -559,10 +590,26 @@ function tileFree(x,y){
   const l=p.x-4,r=p.x+4,t=p.y-3,b=p.y; /* nicht in den Spieler hinein */
   return !(r>x*T&&l<x*T+T&&b>y*T&&t<y*T+T);
 }
-const canPlace=(x,y)=>tileFree(x,y)&&inRange(x,y);
+/* Brücke: nur auf Wasser, mind. eine Seite grenzt an Land oder eine andere Brücke */
+function bridgeOk(x,y){
+  const k=key(x,y);if(tile(x,y).land||bridges.has(k)||placed.has(k))return false;
+  const c=(a,b)=>tile(a,b).land||bridges.has(key(a,b));
+  return c(x-1,y)||c(x+1,y)||c(x,y-1)||c(x,y+1);
+}
+const canPlace=(x,y)=>{const h=slots[sel];if(!h)return false;return (h.id==='bridge'?bridgeOk(x,y):tileFree(x,y))&&inRange(x,y)};
+/* Richtung der Planken: folgt den Nachbar-Brücken, sonst dem Ufer */
+function bridgeO(x,y){
+  const b=(a,c)=>bridges.has(key(a,c)),l=(a,c)=>tile(a,c).land;
+  let h=b(x-1,y)||b(x+1,y),v=b(x,y-1)||b(x,y+1);
+  if(!h&&!v){h=l(x-1,y)||l(x+1,y);v=l(x,y-1)||l(x,y+1)}
+  return v&&!h?'v':'h';
+}
 function placeAt(x,y){
+  if(slots[sel].id==='bridge')bridges.set(key(x,y),{id:'bridge',x,y});
+  else{
   const q=tile(x,y);if(q.tree){felled.add(key(x,y));q.tree=0}
   placed.set(key(x,y),{id:'bench',x,y});
+  }
   const s=slots[sel];s.n--;if(s.n<=0)slots[sel]=null;renderInv();
 }
 addEventListener('contextmenu',e=>e.preventDefault());
@@ -578,6 +625,7 @@ invEl.addEventListener('pointerdown',e=>{
   if(!invOpen||e.button!==0)return;
   const sl=e.target.closest('.slot');if(!sl)return;
   const i=+sl.dataset.i,it=slots[i];if(!it)return;
+  if(e.shiftKey){shiftMove(i);e.preventDefault();return}
   const g=document.createElement('div');g.className='slot ghost';g.innerHTML=slotHTML(99,it);
   g.style.left=e.clientX+'px';g.style.top=e.clientY+'px';document.body.appendChild(g);
   slots[i]=null;drag={from:i,item:it,ghost:g};renderInv();e.preventDefault();
@@ -681,6 +729,7 @@ function render(t){
       }
     }
   }
+  for(const b of bridges.values())if(b.x>=x0&&b.x<=x1&&b.y>=y0&&b.y<=y1)drawBridge(b.x*T-cx,b.y*T-cy,bridgeO(b.x,b.y));
   const list=[];
   for(let y=y0-2;y<=y1;y++)for(let x=x0-1;x<=x1+1;x++){
     const q=tile(x,y);
@@ -731,10 +780,10 @@ function render(t){
   const held=slots[sel],placing=held&&ITEMS[held.id].place;
   if(hv&&placing){
     const ok=canPlace(hv.x,hv.y),gx=hv.x*T-cx,gy=hv.y*T-cy;
-    ctx.globalAlpha=.65;ctx.drawImage(BENCH,gx,gy+T-20);ctx.globalAlpha=1;
+    ctx.globalAlpha=.65;if(held.id==='bridge')drawBridge(gx,gy,bridgeO(hv.x,hv.y));else ctx.drawImage(BENCH,gx,gy+T-20);ctx.globalAlpha=1;
     ctx.fillStyle=ok?'rgba(80,255,120,.35)':'rgba(255,70,70,.4)';ctx.fillRect(gx,gy,T,T);
   }else if(hv){
-    const pb=placed.get(key(hv.x,hv.y)),ok=(inRange(hv.x,hv.y)&&choppable(tile(hv.x,hv.y)))||(pb&&nearBench(pb));
+    const pb=placed.get(key(hv.x,hv.y)),bb=bridges.get(key(hv.x,hv.y)),ok=(inRange(hv.x,hv.y)&&choppable(tile(hv.x,hv.y)))||(pb&&nearBench(pb))||(bb&&inRange(hv.x,hv.y)&&!playerOn(hv.x,hv.y));
     const d=ok?Math.round(Math.sin(t*5)*.5+.5):0,L=3;
     const ax=hv.x*T-cx-d,ay=hv.y*T-cy-d,bx2=hv.x*T-cx+T+d,by2=hv.y*T-cy+T+d;
     ctx.fillStyle='rgba(0,0,0,.3)';

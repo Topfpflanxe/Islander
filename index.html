@@ -1028,27 +1028,45 @@ function sun(){
   return{kx:-Math.cos(a)*len,ky:.22+.4*Math.sin(a),a:.2*Math.min(1,s/.08,(1-s)/.08)};
 }
 const shC=document.createElement('canvas'),shG=shC.getContext('2d');
-const tmpC=mk(48,48,()=>{}),tmpG=tmpC.getContext('2d');
+/* Schattenbilder werden EINMAL pro Sonnenstand gebaut und dann nur noch kopiert (1 drawImage pro Objekt statt 1 pro Pixelzeile).
+   Der Sonnenstand rückt dafür in 90 kleinen Stufen vor. */
+const SH_STEPS=90,shCache=new Map();
+let shStep=-1,shSun=null;
 /* Silhouette zeilenweise auf den Boden kippen: ganze Pixel, dadurch scharf. base = Fußpunkt, foot = Fußzeile im Bild */
-function cast(img,left,base,foot,su){
-  for(let h=0;h<foot;h++)shG.drawImage(img,0,foot-1-h,img.width,1,left+Math.round(su.kx*h),base-1+Math.round(su.ky*h),img.width,1);
+function cast(img,left,base,foot){
+  let e=shCache.get(img);
+  if(!e){e={c:document.createElement('canvas'),step:-1,x0:0,foot:0};shCache.set(img,e)}
+  if(e.step!==shStep||e.foot!==foot){
+    const su=shSun,far=Math.round(su.kx*(foot-1)),x0=Math.max(0,-far);
+    e.c.width=img.width+Math.abs(far)+1;e.c.height=Math.round(su.ky*(foot-1))+1;
+    const g=e.c.getContext('2d');
+    for(let h=0;h<foot;h++)g.drawImage(img,0,foot-1-h,img.width,1,x0+Math.round(su.kx*h),Math.round(su.ky*h),img.width,1);
+    e.step=shStep;e.x0=x0;e.foot=foot;
+  }
+  shG.drawImage(e.c,left-e.x0,base-1);
 }
-/* Spieler und Tiere werden live gezeichnet -> erst in einen Zwischenpuffer, daraus die Silhouette */
-function castLive(draw,wx,wy,su){
-  tmpG.clearRect(0,0,48,48);
-  const real=ctx;ctx=tmpG;draw();ctx=real;
-  cast(tmpC,wx-24,wy,40,su);
+/* Spieler und Tiere: feste Umriss-Bilder, einmal erzeugt */
+const PSIL=mk(12,16,g=>{px(g,'#000',2,1,8,12);px(g,'#000',1,2,10,10);px(g,'#000',2,13,3,3);px(g,'#000',7,13,3,3)});
+const aSil={};
+function animalSil(k,dir){
+  const id=k+dir;
+  if(!aSil[id])aSil[id]=mk(32,32,g=>{const real=ctx;ctx=g;drawSheep({k,x:16,y:28,dir,hitAt:-9,flee:0,mv:false,anim:0,id:4,hp:4},0,0,0);ctx=real;g.clearRect(0,28,32,4)});
+  return aSil[id];
 }
 function drawShadows(list,cx,cy,t,x0,x1,y0,y1){
   const su=sun();if(!su||su.a<=0)return;
+  const step=Math.floor(dayC/DAY_PART*SH_STEPS);
+  if(step!==shStep){
+    shStep=step;const d=dayC;dayC=(step+.5)/SH_STEPS*DAY_PART;shSun=sun();dayC=d;
+  }
   if(shC.width!==W||shC.height!==H){shC.width=W;shC.height=H}
   shG.globalCompositeOperation='source-over';shG.clearRect(0,0,W,H);
   for(const o of list){
-    if(o.player)castLive(()=>drawPlayer(24,40,t),Math.round(p.x-cx),Math.round(p.y-cy),su);
-    else if(o.sheep){const q=o.sheep;castLive(()=>drawSheep(Object.assign({},q,{x:24,y:40,hitAt:-9}),0,0,t),Math.round(q.x-cx),Math.round(q.y-cy),su)}
-    else if(o.tent)cast(TENT,(o.tent.x-1)*T-cx,(o.tent.y+1)*T-cy-2,62,su);
-    else if(o.bench){const b=o.bench,im=b.id==='furnace'?FURN:BENCH;cast(im,b.x*T-cx,(b.y+1)*T-cy,20,su)}
-    else if(o.q&&!o.q.fallAt){const sp=sprOf(o.q);cast(sp,o.x+(sp.ox||0),o.b-1,sp.height,su)}
+    if(o.player)cast(PSIL,Math.round(p.x-cx)-6,Math.round(p.y-cy),16);
+    else if(o.sheep){const q=o.sheep;cast(animalSil(q.k,q.dir),Math.round(q.x-cx)-16,Math.round(q.y-cy),28)}
+    else if(o.tent)cast(TENT,(o.tent.x-1)*T-cx,(o.tent.y+1)*T-cy-2,62);
+    else if(o.bench){const b=o.bench,im=b.id==='furnace'?FURN:BENCH;cast(im,b.x*T-cx,(b.y+1)*T-cy,20)}
+    else if(o.q&&!o.q.fallAt){const sp=sprOf(o.q);cast(sp,o.x+(sp.ox||0),o.b-1,sp.height)}
   }
   /* alles auf einmal einfärben: Überlappungen werden nicht dunkler */
   shG.globalCompositeOperation='source-in';shG.fillStyle='#0a2850';shG.fillRect(0,0,W,H);
@@ -1056,14 +1074,26 @@ function drawShadows(list,cx,cy,t,x0,x1,y0,y1){
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(!tile(x,y).land&&!bridges.has(key(x,y)))shG.clearRect(x*T-cx,y*T-cy,T,T);
   ctx.globalAlpha=su.a;ctx.drawImage(shC,0,0);ctx.globalAlpha=1;
 }
-/* Lichtstimmung: warm bei Auf-/Untergang, nachts sanft bläulich */
-const NIGHT=[[0,.2],[.08,0],[.67,0],[.75,.18],[.82,.38],[.93,.38],[1,.2]];
+/* Lichtstimmung: warm bei Auf-/Untergang, nachts richtig dunkel (20 bis 6 Uhr) */
+const NIGHT=[[0,.45],[.07,0],[.66,0],[.73,.3],[.785,.82],[.95,.82],[1,.45]];
+/* Lichtkreis in harten Stufen (Pixel-Look), wird einmal gebaut */
+const GLOW=mk(96,96,g=>{for(const [r,a] of [[48,.22],[40,.25],[31,.3],[22,.3]])for(let y=-r;y<r;y++){const w=Math.round(Math.sqrt(r*r-(y+.5)*(y+.5)));g.fillStyle='rgba(0,0,0,'+a+')';g.fillRect(48-w,48+y,w*2,1)}});
+const ltC=document.createElement('canvas'),ltG=ltC.getContext('2d');
 function drawLight(){
   let i=1;while(NIGHT[i][0]<dayC)i++;
   const [a,va]=NIGHT[i-1],[b,vb]=NIGHT[i],n=va+(vb-va)*(dayC-a)/(b-a);
-  const warm=Math.max(0,1-Math.min(dayC,1-dayC,Math.abs(dayC-DAY_PART))/.09)*.13;
-  if(warm>0){ctx.fillStyle='rgba(255,130,40,'+warm+')';ctx.fillRect(0,0,W,H)}
-  if(n>0){ctx.fillStyle='rgba(16,24,90,'+n+')';ctx.fillRect(0,0,W,H)}
+  const warm=Math.max(0,1-Math.min(dayC,1-dayC,Math.abs(dayC-DAY_PART))/.09)*.16*Math.max(0,1-n/.6);
+  if(warm>0){ctx.fillStyle='rgba(255,120,30,'+warm+')';ctx.fillRect(0,0,W,H)}
+  if(n<=0)return;
+  if(ltC.width!==W||ltC.height!==H){ltC.width=W;ltC.height=H}
+  ltG.globalCompositeOperation='source-over';ltG.clearRect(0,0,W,H);
+  ltG.fillStyle='rgba(3,6,30,'+n+')';ltG.fillRect(0,0,W,H);
+  /* Mondlicht um den Spieler und Feuerschein am brennenden Ofen */
+  ltG.globalCompositeOperation='destination-out';
+  const cx=Math.round(cam.x),cy=Math.round(cam.y);
+  ltG.globalAlpha=.6;ltG.drawImage(GLOW,Math.round(p.x-cx)-48,Math.round(p.y-cy)-56);ltG.globalAlpha=1;
+  for(const f of placed.values())if(f.id==='furnace'&&f.cook)ltG.drawImage(GLOW,f.x*T+8-cx-48,f.y*T+8-cy-48);
+  ctx.drawImage(ltC,0,0);
 }
 
 /* ---------- Zeichnen ---------- */

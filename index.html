@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Forager-Grundgerüst</title>
-<meta name="claude:search" content="Ein Pixel-Art-Spiel im Stil von Forager. Man läuft mit einer kleinen weißen Figur über eine endlose, zufällig generierte Inselwelt mit Wäldern aus fünf Baumsorten, Büschen, Blumen, hohem Gras, kleinen und großen Steinen und animiertem Wasser. Bäume, Büsche, Gras und Blumen lassen sich abbauen, Steine noch nicht. Draufsicht, bunte 16-Pixel-Kacheln.">
+<meta name="claude:search" content="Ein Pixel-Art-Spiel im Stil von Forager. Man läuft mit einer kleinen weißen Figur über eine endlose, zufällig generierte Inselwelt mit Wäldern aus fünf Baumsorten, Büschen, Blumen, hohem Gras, kleinen und großen Steinen und animiertem Wasser, Zoom per Mausrad. Bäume, Büsche, Gras und Blumen lassen sich abbauen, Steine noch nicht. Draufsicht, bunte 16-Pixel-Kacheln.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 html,body{margin:0;height:100%;background:#2e9bff;overflow:hidden;touch-action:none}
@@ -13,14 +13,25 @@ canvas{display:block;image-rendering:pixelated;position:absolute;left:50%;top:50
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud">WASD / Pfeiltasten · Maus gedrückt halten: Bäume, Büsche, Gras &amp; Blumen abbauen · R: neue Welt</div>
+<div id="hud">WASD / Pfeiltasten · Maus gedrückt halten: Bäume, Büsche, Gras &amp; Blumen abbauen · Mausrad: Zoom · R: neue Welt</div>
 <script>
 const T=16;
 let seed=(Math.random()*1e9)|0;
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
-let W,H,S;
-function resize(){S=Math.max(2,Math.round(innerHeight/270));W=Math.ceil(innerWidth/S);H=Math.ceil(innerHeight/S);cv.width=W;cv.height=H;cv.style.width=W*S+'px';cv.style.height=H*S+'px';ctx.imageSmoothingEnabled=false}
+let W,H,S,zoom=0;
+function resize(){S=Math.max(2,Math.round(innerHeight/270)+zoom);W=Math.ceil(innerWidth/S);H=Math.ceil(innerHeight/S);cv.width=W;cv.height=H;cv.style.width=W*S+'px';cv.style.height=H*S+'px';ctx.imageSmoothingEnabled=false}
 addEventListener('resize',resize);resize();
+/* Zoom per Mausrad: 4 Stufen (-1 bis +2), immer ganzzahlig, damit die Pixel scharf bleiben */
+let zAcc=0,zLast=0;
+function setZoom(z){
+  z=Math.max(-1,Math.min(2,z));if(z===zoom)return;
+  const oW=W,oH=H;zoom=z;resize();
+  cam.x+=(oW-W)/2;cam.y+=(oH-H)/2;
+}
+addEventListener('wheel',e=>{
+  e.preventDefault();zAcc+=e.deltaY;const n=performance.now();
+  if(Math.abs(zAcc)>=60&&n-zLast>140){setZoom(zoom+(zAcc<0?1:-1));zAcc=0;zLast=n}
+},{passive:false});
 
 /* ---------- Noise ---------- */
 const G=[[1,0],[-1,0],[0,1],[0,-1],[.7071,.7071],[-.7071,.7071],[.7071,-.7071],[-.7071,-.7071]];
@@ -309,7 +320,7 @@ function drawItem(it,cx,cy,t){
 }
 
 const keys={};
-addEventListener('keydown',e=>{keys[e.code]=true;if(e.code.startsWith('Arrow'))e.preventDefault();if(e.code==='KeyR')newWorld()});
+addEventListener('keydown',e=>{keys[e.code]=true;if(e.code.startsWith('Arrow'))e.preventDefault();if(e.code==='KeyR')newWorld();if(e.code==='Equal'||e.code==='NumpadAdd')setZoom(zoom+1);if(e.code==='Minus'||e.code==='NumpadSubtract')setZoom(zoom-1)});
 addEventListener('keyup',e=>{keys[e.code]=false});
 const tv={x:0,y:0};let tstart=null;
 addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')tstart={x:e.clientX,y:e.clientY}});

@@ -251,6 +251,8 @@ const bigS=mk(32,28,g=>{g.drawImage(rock(32,22,GR,{s:7,moss:1,cr:[[12,8,7],[22,1
 const sprOf=q=>{const k=q.tree;return k<=5?treeS[k-1]:k===6?bushS[q.v]:k===7?grassS[q.v]:k===8?flowerS[q.v]:k<14?rockS[k-9]:bigS};
 const holdingPlaceable=()=>{const h=slots[sel];return !!h&&!!ITEMS[h.id].place};
 const holdingPick=()=>{const h=slots[sel];return !!h&&(h.id==='pickaxe'||h.id==='stonepick')};
+const holdingSword=()=>{const h=slots[sel];return !!h&&(h.id==='sword'||h.id==='stonesword')};
+const swordMul=()=>{const h=slots[sel];return h&&h.id==='stonesword'?1.5625:h&&h.id==='sword'?1.25:1}; /* Holz +25%, Stein nochmal +25% */
 const holdingAxe=()=>{const h=slots[sel];return !!h&&(h.id==='axe'||h.id==='stoneaxe')};
 const choppable=q=>!q.fallAt&&((q.tree>=1&&q.tree<=8)||(q.tree>=9&&q.tree<=13&&holdingPick()));
 const needOf=k=>k===6?5:k>=9?3:10; /* Sekunden: Baum 10, Busch halb so lang */
@@ -394,8 +396,8 @@ function drawHand(sx,sy,t){
     const off=wind+5*p.swing;x+=p.chop.dx*off;y+=p.chop.dy*off;
   }
   x=Math.round(x);y=Math.round(y);
-  if(holdingPick()||holdingAxe()){
-    let a=p.fx<0?-.5:.5;
+  if(holdingPick()||holdingAxe()||holdingSword()){
+    let a=p.fx<0?-.5:.5;if(!p.chop)a+=(p.fx<0?-1:1)*1.1*(p.swing||0);
     if(p.chop){const wind=state.tq&&mouse.down?Math.min(1,state.hitT/.5):0;a=Math.atan2(p.chop.dx,-p.chop.dy)-.9*wind+.7*p.swing}
     ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.drawImage(SPR[slots[sel].id],-8,-15);ctx.restore();return;
   }
@@ -425,7 +427,7 @@ const sep=document.createElement('div');sep.className='sep';
 invEl.append(tInv,hrow,grid,sep,document.getElementById('craft'));
 for(let i=0;i<NSL;i++){const d=document.createElement('div');d.className='slot';d.dataset.i=i;(i<5?hrow:grid).appendChild(d);slotEls.push(d)}
 let sel=0,invOpen=false,drag=null,station='hand',creative=false;
-const ITEMS={wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},axe:{name:'Holzaxt',max:1},stonepick:{name:'Steinspitzhacke',max:1},stoneaxe:{name:'Steinaxt',max:1},stone:{name:'Stein'},bridge:{name:'Brücke',place:true},wool:{name:'Wolle'},tent:{name:'Zelt',place:true},meat:{name:'Fleisch'}};
+const ITEMS={wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},axe:{name:'Holzaxt',max:1},stonepick:{name:'Steinspitzhacke',max:1},stoneaxe:{name:'Steinaxt',max:1},sword:{name:'Holzschwert',max:1},stonesword:{name:'Steinschwert',max:1},stone:{name:'Stein'},bridge:{name:'Brücke',place:true},wool:{name:'Wolle'},tent:{name:'Zelt',place:true},meat:{name:'Fleisch'}};
 const maxOf=id=>ITEMS[id].max||MAXSTACK;
 const ICONS={},ICONC={};
 function icon(id,fn,w=10,h=8){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'));ICONS[id]=c.toDataURL();ICONC[id]=c}
@@ -457,7 +459,21 @@ const mkAxe=H=>mk(16,16,g=>{
   }
   for(let y=0;y<16;y++)for(let x=0;x<16;x++)if(m[y][x])px(g,m[y][x],x,y);
 });
-const AXE=mkAxe(WH),AXE2=mkAxe(SH),SPR={pickaxe:PICK,stonepick:PICK2,axe:AXE,stoneaxe:AXE2};
+/* Schwert: 16x16, zeigt nach oben, Klinge x7-8, Parierstange y10, Griff unten */
+const mkSword=H=>mk(16,16,g=>{
+  const m=[];for(let y=0;y<16;y++){m.push([]);for(let x=0;x<16;x++)m[y].push(null)}
+  m[0][7]=H[0];for(let y=1;y<=9;y++){m[y][7]=H[0];m[y][8]=H[2]}
+  for(let x=5;x<=10;x++)m[10][x]=x<8?'#d9a964':'#a8743a';
+  for(let y=11;y<=13;y++){m[y][7]='#d9a964';m[y][8]='#a8743a'}
+  m[14][7]='#c8964f';m[14][8]='#8a5f2e';
+  for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+    if(m[y][x])continue;
+    for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]){const r=m[y+b]&&m[y+b][x+a];if(r){px(g,'#3b2410',x,y);break}}
+  }
+  for(let y=0;y<16;y++)for(let x=0;x<16;x++)if(m[y][x])px(g,m[y][x],x,y);
+});
+const SWORD=mkSword(WH),SWORD2=mkSword(SH);
+const AXE=mkAxe(WH),AXE2=mkAxe(SH),SPR={pickaxe:PICK,stonepick:PICK2,axe:AXE,stoneaxe:AXE2,sword:SWORD,stonesword:SWORD2};
 icon('wood',g=>{px(g,'#7a4a24',1,2,8,4);px(g,'#e8b46a',2,3,6,2);px(g,'#f6d08a',2,3,6,1);px(g,'#c98f4a',4,4,2,1)});
 icon('planks',g=>{for(const y of [1,3,5]){px(g,'#c8964f',1,y,8,2);px(g,'#e6bd7a',1,y,8,1);px(g,'#8a5f2e',1,y+1,1,1)}px(g,'#7a4a24',1,7,8,1)});
 icon('stick',g=>{for(let i=0;i<6;i++){px(g,'#8a5f2e',1+i,6-i);px(g,'#c8964f',2+i,6-i);px(g,'#8a5f2e',3+i,7-i);px(g,'#c8964f',4+i,7-i)}});
@@ -466,6 +482,8 @@ icon('pickaxe',g=>{g.drawImage(PICK,2,0)},20,16);
 icon('axe',g=>{g.drawImage(AXE,2,0)},20,16);
 icon('stonepick',g=>{g.drawImage(PICK2,2,0)},20,16);
 icon('stoneaxe',g=>{g.drawImage(AXE2,2,0)},20,16);
+icon('sword',g=>{g.drawImage(SWORD,2,0)},20,16);
+icon('stonesword',g=>{g.drawImage(SWORD2,2,0)},20,16);
 icon('bridge',g=>{px(g,'#6b4423',0,2,10,1);px(g,'#6b4423',0,5,10,1);for(const x of [1,4,7]){px(g,'#d9a964',x,1,2,6);px(g,'#f0c985',x,1,2,1);px(g,'#a8743a',x,6,2,1)}});
 icon('wool',g=>{px(g,'#d6d0be',1,2,8,5);px(g,'#f6f3ea',2,1,6,5);px(g,'#ffffff',3,1,3,2);px(g,'#ffffff',6,3,2,1);px(g,'#d6d0be',3,5,3,1)});
 icon('meat',g=>{px(g,'#7a2a2a',1,2,7,5);px(g,'#e0605a',2,2,6,4);px(g,'#f58a80',2,2,4,1);px(g,'#b8403a',5,4,2,1);px(g,'#ffffff',7,3,2,2);px(g,'#e8e0d0',8,4,1,1)});
@@ -593,6 +611,8 @@ const RECIPES=[
   {st:'bench',out:{id:'axe',n:1},in:[{id:'stick',n:2},{id:'planks',n:4}]},
   {st:'bench',out:{id:'stonepick',n:1},in:[{id:'stick',n:2},{id:'stone',n:4}]},
   {st:'bench',out:{id:'stoneaxe',n:1},in:[{id:'stick',n:2},{id:'stone',n:4}]},
+  {st:'bench',out:{id:'sword',n:1},in:[{id:'stick',n:1},{id:'planks',n:4}]},
+  {st:'bench',out:{id:'stonesword',n:1},in:[{id:'stick',n:1},{id:'stone',n:4}]},
   {st:'bench',out:{id:'bridge',n:1},in:[{id:'planks',n:6}]},
   {st:'bench',out:{id:'tent',n:1},in:[{id:'wool',n:16},{id:'stick',n:6},{id:'planks',n:10}]}
 ];
@@ -746,7 +766,7 @@ function sheepStep(dt){
   }
 }
 function sheepHit(s){
-  s.hp--;s.hitAt=gt;s.flee=3.2;
+  s.hp-=swordMul();s.hitAt=gt;s.flee=3.2;
   const a=Math.atan2(s.y-p.y,s.x-p.x);s.vx=Math.cos(a)*110;s.vy=Math.sin(a)*110;
   p.swing=1;p.up=false;p.fx=Math.sign(s.x-p.x)||1;
   leaves(s.x,s.y-12,4,['#ffffff','#e8e4d8']);
@@ -763,7 +783,7 @@ addEventListener('pointerdown',e=>{
   const r=cv.getBoundingClientRect(),wx=Math.round(cam.x)+(e.clientX-r.left)/S,wy=Math.round(cam.y)+(e.clientY-r.top)/S;
   let best=null,bd=1e9;
   for(const s of sheeps){
-    if(Math.abs(wx-s.x)>9||wy<s.y-16||wy>s.y+3||Math.hypot(s.x-p.x,s.y-p.y)>REACH*T+6)continue;
+    if(Math.abs(wx-s.x)>9||wy<s.y-16||wy>s.y+3||Math.hypot(s.x-p.x,s.y-p.y)>REACH*T*(holdingSword()?1.5:1)+6)continue;
     const dd=Math.hypot(wx-s.x,wy-(s.y-6));if(dd<bd){bd=dd;best=s}
   }
   if(best&&gt-best.hitAt>.3)sheepHit(best);

@@ -68,7 +68,7 @@ addEventListener('wheel',e=>{
   e.preventDefault();
   if(e.ctrlKey){const d=wheelStep(wz,e,40,110);if(d)setZoom(zoom+(d<0?1:-1))}
   else if(invOpen){const dy=e.deltaMode===1?e.deltaY*33:e.deltaMode===2?e.deltaY*300:e.deltaY;craftEl.scrollTop+=dy}
-  else{const d=wheelStep(wh,e,40,60);if(d)selectSlot((sel+d+5)%5)}
+  else{const d=wheelStep(wh,e,40,60);if(d)selectSlot((Math.max(sel,0)+d+5)%5)}
 },{passive:false});
 
 /* ---------- Noise ---------- */
@@ -694,7 +694,7 @@ addEventListener('pointermove',e=>{if(drag){drag.ghost.style.left=e.clientX+'px'
 addEventListener('pointerup',e=>{endDrag(e.clientX,e.clientY)});
 addEventListener('pointercancel',()=>endDrag(-1,-1));
 renderInv();
-addEventListener('keydown',e=>{keys[e.code]=true;if(!e.repeat&&((e.code==='KeyC'&&(keys.Digit0||keys.Numpad0))||((e.code==='Digit0'||e.code==='Numpad0')&&keys.KeyC)))toggleCreative();const m=/^(?:Digit|Numpad)([1-5])$/.exec(e.code);if(m)selectSlot(+m[1]-1);if(e.code==='KeyE'&&!e.repeat)toggleInv();if(e.code==='Escape'&&invOpen)toggleInv();if(e.code.startsWith('Arrow'))e.preventDefault();if(e.code==='KeyR')newWorld();if(e.code==='Equal'||e.code==='NumpadAdd')setZoom(zoom+1);if(e.code==='Minus'||e.code==='NumpadSubtract')setZoom(zoom-1)});
+addEventListener('keydown',e=>{keys[e.code]=true;if(!e.repeat&&((e.code==='KeyC'&&(keys.Digit0||keys.Numpad0))||((e.code==='Digit0'||e.code==='Numpad0')&&keys.KeyC)))toggleCreative();const m=/^(?:Digit|Numpad)([1-5])$/.exec(e.code);if(m&&!e.repeat){const i=+m[1]-1;selectSlot(sel===i?-1:i)}if(e.code==='KeyE'&&!e.repeat)toggleInv();if(e.code==='Escape'&&invOpen)toggleInv();if(e.code.startsWith('Arrow'))e.preventDefault();if(e.code==='KeyR')newWorld();if(e.code==='Equal'||e.code==='NumpadAdd')setZoom(zoom+1);if(e.code==='Minus'||e.code==='NumpadSubtract')setZoom(zoom-1)});
 addEventListener('keyup',e=>{keys[e.code]=false});
 const tv={x:0,y:0};let tstart=null;
 addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')tstart={x:e.clientX,y:e.clientY}});
@@ -957,7 +957,7 @@ function renderWorld(t){
 }
 
 /* ---------- Zelt innen (6x8 Kacheln, schwarzer Rand wie bei Pokémon/Animal Crossing) ---------- */
-const RW=6,RH=8,EXT={x:3,y:7}; /* Ausgang = Kachel unten Mitte */
+const RW=5,RH=7,EXT={x:2,y:6}; /* Ausgang = Kachel unten Mitte */
 const collideIn=(x,y)=>x-4<0||x+4>RW*T||y-3<0||y>RH*T;
 const roomO=()=>({x:Math.round(W/2-RW*T/2),y:Math.round(H/2-RH*T/2)});
 function inTile(){const r=cv.getBoundingClientRect(),o=roomO();return{x:Math.floor(((mouse.x-r.left)/S-o.x)/T),y:Math.floor(((mouse.y-r.top)/S-o.y)/T)}}
@@ -970,8 +970,8 @@ function renderInside(t){
     ctx.fillStyle=(x+y)%2?'#c99a5b':'#bf8f50';ctx.fillRect(o.x+x*T,o.y+y*T,T,T);
     ctx.fillStyle='rgba(60,30,10,.25)';ctx.fillRect(o.x+x*T,o.y+y*T+T-1,T,1);ctx.fillRect(o.x+x*T,o.y+y*T,1,T);
   }
-  ctx.fillStyle='#c8493c';ctx.fillRect(o.x+2*T,o.y+2*T,2*T,3*T);
-  ctx.fillStyle='#f6f3ea';ctx.fillRect(o.x+2*T+2,o.y+2*T+2,2*T-4,1);ctx.fillRect(o.x+2*T+2,o.y+5*T-3,2*T-4,1);
+  ctx.fillStyle='#c8493c';ctx.fillRect(o.x+24,o.y+2*T,2*T,3*T);
+  ctx.fillStyle='#f6f3ea';ctx.fillRect(o.x+26,o.y+2*T+2,2*T-4,1);ctx.fillRect(o.x+26,o.y+5*T-3,2*T-4,1);
   const ex=o.x+EXT.x*T,ey=o.y+EXT.y*T;
   ctx.fillStyle='#2a1f1a';ctx.fillRect(ex,ey,T,T);ctx.fillStyle='#e9e2cc';ctx.fillRect(ex+1,ey+1,T-2,T-2);
   ctx.fillStyle='#c8493c';const a=Math.round(Math.sin(t*5));ctx.fillRect(ex+6,ey+4+a,4,5);ctx.fillRect(ex+4,ey+9+a,8,1);ctx.fillRect(ex+5,ey+10+a,6,1);ctx.fillRect(ex+6,ey+11+a,4,1);

@@ -41,7 +41,7 @@ canvas{display:block;image-rendering:pixelated;position:absolute;left:50%;top:50
 <canvas id="c"></canvas>
 <div id="hotbar"></div>
 <div id="craft"></div>
-<div id="hud">WASD / Pfeiltasten · Maus gedrückt halten: Bäume, Büsche, Gras &amp; Blumen abbauen · Mausrad: Slot wechseln · Strg+Mausrad / +/−: Zoom · E / Esc: Inventar &amp; Basteln · Linksklick: Platzieren · Rechtsklick auf Tüftelbank: öffnen · R: neue Welt</div>
+<div id="hud">WASD / Pfeiltasten · Maus gedrückt halten: Bäume, Büsche, Gras &amp; Blumen abbauen · Mausrad: Slot wechseln · Strg+Mausrad / +/−: Zoom · E / Esc: Inventar &amp; Basteln · Linksklick: Platzieren · Rechtsklick auf Tüftelbank: öffnen · Zelt-Tür anklicken: reingehen · R: neue Welt</div>
 <script>
 const T=16;
 let seed=(Math.random()*1e9)|0;
@@ -259,6 +259,7 @@ const leafC=q=>{const k=q.tree;if(k>=9)return['#8a91a8','#b8bfd4'];return k<=5?[
 /* ---------- Spieler ---------- */
 const p={x:0,y:0,moving:false,anim:0,fx:0,up:false,swing:0,hx:8,hy:1,chop:null};
 const cam={x:0,y:0};
+let inside=null,curt=null; /* inside = im Zelt (Position draußen gemerkt), curt = Vorhang-Animation */
 function spawn(){
   for(let r=0;r<200;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
     if(Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;
@@ -269,7 +270,7 @@ function spawn(){
     }
   }
 }
-function newWorld(){seed=(Math.random()*1e9)|0;rawC.clear();landC.clear();tileC.clear();felled.clear();items.length=0;placed.clear();bridges.clear();parts.length=0;falling.length=0;state.tq=null;spawn();sheeps.length=0;sheepTopUp(true)}
+function newWorld(){seed=(Math.random()*1e9)|0;rawC.clear();landC.clear();tileC.clear();felled.clear();items.length=0;placed.clear();bridges.clear();parts.length=0;falling.length=0;state.tq=null;inside=null;curt=null;spawn();sheeps.length=0;sheepTopUp(true)}
 
 function collide(px_,py_){
   const l=px_-4,r=px_+4,t=py_-3,b=py_;
@@ -668,7 +669,14 @@ addEventListener('contextmenu',e=>e.preventDefault());
 addEventListener('pointerdown',e=>{
   if(e.pointerType!=='mouse'||invOpen)return;
   mouse.x=e.clientX;mouse.y=e.clientY;mouse.in=true;
+  if(curt)return;
+  if(inside){
+    const h=inTile();
+    if(e.button===0&&h.x===EXT.x&&h.y===EXT.y&&Math.hypot((EXT.x+.5)*T-p.x,(EXT.y+.5)*T-(p.y-1.5))<=2.5*T)startFade(()=>{p.x=inside.rx;p.y=inside.ry;p.fx=0;p.up=false;inside=null;cam.x=p.x-W/2;cam.y=p.y-H/2});
+    return;
+  }
   const h=hoverTile();
+  {const tb=placed.get(key(h.x,h.y));if(e.button===0&&tb&&tb.id==='tent'&&tb.root&&Math.hypot((tb.x+.5)*T-p.x,(tb.y+.5)*T-(p.y-1.5))<=2*T){startFade(()=>{inside={rx:p.x,ry:p.y};p.x=EXT.x*T+8;p.y=EXT.y*T-4;p.fx=0;p.up=true});return}}
   if(e.button===0){const it=slots[sel];if(it&&ITEMS[it.id].place&&canPlace(h.x,h.y))placeAt(h.x,h.y)}
   else if(e.button===2){const b=placed.get(key(h.x,h.y));if(b&&b.id==='bench'&&nearBench(b))setInv(true,'bench')}
 });
@@ -790,17 +798,19 @@ function update(dt){
   let ix=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
   let iy=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
   if(tv.x||tv.y){ix=tv.x;iy=tv.y}
-  if(invOpen){ix=0;iy=0} /* Inventar offen: nicht laufen */
+  if(curt){curt.t+=dt/.8;if(!curt.sw&&curt.t>=.5){curt.sw=true;curt.cb()}if(curt.t>=1)curt=null}
+  if(invOpen||curt){ix=0;iy=0} /* Inventar offen / Vorhang: nicht laufen */
   const l=Math.hypot(ix,iy);
   p.moving=l>.15;
   if(p.moving){
     if(l>1){ix/=l;iy/=l}
     if(Math.abs(ix)>=Math.abs(iy)){p.fx=Math.sign(ix);p.up=false}else{p.fx=0;p.up=iy<0}
     const sp=72*dt;
-    const nx=p.x+ix*sp;if(!collide(nx,p.y))p.x=nx;
-    const ny=p.y+iy*sp;if(!collide(p.x,ny))p.y=ny;
+    const nx=p.x+ix*sp;if(!(inside?collideIn:collide)(nx,p.y))p.x=nx;
+    const ny=p.y+iy*sp;if(!(inside?collideIn:collide)(p.x,ny))p.y=ny;
     p.anim+=dt;
   }
+  if(inside){mouse.down=false;state.tq=null;return}
   chopStep(dt);sheepStep(dt);pickupStep(dt);
   const k=Math.min(1,dt*6);
   cam.x+=(p.x-W/2-cam.x)*k;cam.y+=(p.y-H/2-cam.y)*k;
@@ -828,7 +838,7 @@ function drawPlayer(sx,sy,t){
   drawHand(sx,sy,t);
 }
 
-function render(t){
+function renderWorld(t){
   const cx=Math.round(cam.x),cy=Math.round(cam.y);
   const lap=Math.round(1+Math.sin(t*1.7)); /* globaler Wasserstand: 0-2 px, alles gleichzeitig */
   const x0=Math.floor(cx/T)-1,x1=Math.floor((cx+W)/T)+1,y0=Math.floor(cy/T)-1,y1=Math.floor((cy+H)/T)+1;
@@ -945,6 +955,34 @@ function render(t){
     ctx.fillRect(bx2-L,by2-1,L,1);ctx.fillRect(bx2-1,by2-L,1,L);
   }
 }
+
+/* ---------- Zelt innen (6x8 Kacheln, schwarzer Rand wie bei Pokémon/Animal Crossing) ---------- */
+const RW=6,RH=8,EXT={x:3,y:7}; /* Ausgang = Kachel unten Mitte */
+const collideIn=(x,y)=>x-4<0||x+4>RW*T||y-3<0||y>RH*T;
+const roomO=()=>({x:Math.round(W/2-RW*T/2),y:Math.round(H/2-RH*T/2)});
+function inTile(){const r=cv.getBoundingClientRect(),o=roomO();return{x:Math.floor(((mouse.x-r.left)/S-o.x)/T),y:Math.floor(((mouse.y-r.top)/S-o.y)/T)}}
+function startFade(cb){curt={t:0,sw:false,cb};mouse.down=false;state.tq=null}
+function renderInside(t){
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+  const o=roomO();
+  ctx.fillStyle='#5b2a22';ctx.fillRect(o.x-2,o.y-2,RW*T+4,RH*T+4);
+  for(let y=0;y<RH;y++)for(let x=0;x<RW;x++){
+    ctx.fillStyle=(x+y)%2?'#c99a5b':'#bf8f50';ctx.fillRect(o.x+x*T,o.y+y*T,T,T);
+    ctx.fillStyle='rgba(60,30,10,.25)';ctx.fillRect(o.x+x*T,o.y+y*T+T-1,T,1);ctx.fillRect(o.x+x*T,o.y+y*T,1,T);
+  }
+  ctx.fillStyle='#c8493c';ctx.fillRect(o.x+2*T,o.y+2*T,2*T,3*T);
+  ctx.fillStyle='#f6f3ea';ctx.fillRect(o.x+2*T+2,o.y+2*T+2,2*T-4,1);ctx.fillRect(o.x+2*T+2,o.y+5*T-3,2*T-4,1);
+  const ex=o.x+EXT.x*T,ey=o.y+EXT.y*T;
+  ctx.fillStyle='#2a1f1a';ctx.fillRect(ex,ey,T,T);ctx.fillStyle='#e9e2cc';ctx.fillRect(ex+1,ey+1,T-2,T-2);
+  ctx.fillStyle='#c8493c';const a=Math.round(Math.sin(t*5));ctx.fillRect(ex+6,ey+4+a,4,5);ctx.fillRect(ex+4,ey+9+a,8,1);ctx.fillRect(ex+5,ey+10+a,6,1);ctx.fillRect(ex+6,ey+11+a,4,1);
+  drawPlayer(o.x+Math.round(p.x),o.y+Math.round(p.y),t);
+}
+function drawCurtain(){
+  if(!curt)return;
+  const a=curt.t<.5?curt.t/.5:(1-curt.t)/.5,w=Math.ceil(a*W/2);
+  ctx.fillStyle='#000';ctx.fillRect(0,0,w,H);ctx.fillRect(W-w,0,w,H);
+}
+function render(t){if(inside)renderInside(t);else renderWorld(t);drawCurtain()}
 
 let last=performance.now();
 spawn();sheepTopUp(true);

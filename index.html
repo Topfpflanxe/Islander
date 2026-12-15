@@ -11,6 +11,13 @@ canvas{display:block;image-rendering:pixelated;position:absolute;left:50%;top:50
 #hud{position:fixed;left:10px;bottom:calc(8px + env(safe-area-inset-bottom,0px));font:12px/1.4 monospace;color:#fff;text-shadow:0 1px 0 rgba(0,0,0,.35);pointer-events:none}
 #hotbar{position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;user-select:none;-webkit-user-select:none;z-index:10}
 #hrow,#grid{display:grid;grid-template-columns:repeat(5,48px);gap:6px}
+#hotbar.open{top:50%;transform:translate(-50%,-50%);align-items:stretch;gap:8px;padding:16px 18px 18px;max-height:94vh;overflow:auto;box-sizing:border-box;
+  background:linear-gradient(180deg,#2b3a5e 0%,#1a2540 100%);border:4px solid #0e1528;border-radius:12px;
+  box-shadow:0 0 0 3px #5b7bc0,0 0 0 6px #0e1528,0 12px 40px rgba(0,0,0,.6),inset 0 0 0 2px rgba(255,255,255,.12)}
+.ptitle{display:none;font:bold 14px monospace;color:#ffe14a;text-shadow:0 2px 0 rgba(0,0,0,.5);letter-spacing:1px;padding:0 2px}
+#hotbar.open .ptitle{display:block}
+.sep{display:none;height:3px;margin:6px 0 2px;background:rgba(0,0,0,.35);border-bottom:2px solid rgba(255,255,255,.1)}
+#hotbar.open #grid{padding:0;background:none;box-shadow:none}
 #grid{display:none;padding:8px;background:rgba(15,22,40,.72);border-radius:6px;box-shadow:0 0 0 2px rgba(0,0,0,.35)}
 .slot{position:relative;width:48px;height:48px;box-sizing:border-box;background:rgba(20,30,50,.55);border:3px solid rgba(255,255,255,.35);border-radius:4px;font:bold 11px monospace;color:#fff;text-shadow:0 1px 0 rgba(0,0,0,.5)}
 .slot span{position:absolute;left:3px;top:1px;opacity:.8}
@@ -19,13 +26,13 @@ canvas{display:block;image-rendering:pixelated;position:absolute;left:50%;top:50
 .slot b{position:absolute;right:3px;bottom:1px;font:bold 12px monospace;pointer-events:none}
 .slot.ghost{position:fixed;z-index:30;pointer-events:none;background:none;border-color:transparent;transform:translate(-50%,-50%)}
 #hotbar.open .slot{cursor:grab}
-#craft{position:fixed;right:14px;top:50%;transform:translateY(-50%);width:min(240px,42vw);max-height:80vh;overflow:auto;display:none;box-sizing:border-box;padding:10px;background:rgba(15,22,40,.8);border-radius:8px;box-shadow:0 0 0 2px rgba(0,0,0,.35);font:12px/1.3 monospace;color:#fff;user-select:none;-webkit-user-select:none;z-index:10}
-#craft h3{margin:0 0 8px;font:bold 13px monospace;color:#ffe14a}
-.rec{display:flex;align-items:center;gap:8px;padding:6px;margin-bottom:6px;background:rgba(255,255,255,.08);border:2px solid transparent;border-radius:5px}
+#craft{display:none;width:264px;box-sizing:border-box;font:13px/1.3 monospace;color:#fff;user-select:none;-webkit-user-select:none;pointer-events:auto}
+#craft h3{margin:0 0 8px;font:bold 14px monospace;color:#ffe14a;text-shadow:0 2px 0 rgba(0,0,0,.5);letter-spacing:1px}
+.rec{display:flex;align-items:center;gap:10px;padding:8px;margin-bottom:8px;background:rgba(0,0,0,.28);border:3px solid rgba(255,255,255,.12);border-radius:6px}
 .rec.ok{cursor:pointer}.rec.ok:hover{border-color:#ffe14a;background:rgba(255,225,74,.18)}
 .rec.no{opacity:.45;cursor:not-allowed}
-.rec img{width:40px;height:32px;image-rendering:pixelated;flex:none}
-.rec .t{flex:1}.rec .t b{display:block;font-size:12px;margin-bottom:2px}.rec .t i{font-style:normal;opacity:.95}
+.rec img{width:60px;height:48px;image-rendering:pixelated;flex:none}
+.rec .t{flex:1}.rec .t b{display:block;font-size:14px;margin-bottom:3px}.rec .t i{font-style:normal;opacity:.95}
 .rec .miss{color:#ff8a7a}
 #cmsg{min-height:14px;margin-top:2px;color:#ff8a7a;font-weight:bold}
 </style>
@@ -34,7 +41,7 @@ canvas{display:block;image-rendering:pixelated;position:absolute;left:50%;top:50
 <canvas id="c"></canvas>
 <div id="hotbar"></div>
 <div id="craft"></div>
-<div id="hud">WASD / Pfeiltasten · Maus gedrückt halten: Bäume, Büsche, Gras &amp; Blumen abbauen · Mausrad: Slot wechseln · Strg+Mausrad / +/−: Zoom · E: Inventar &amp; Basteln · Rechtsklick: Platzieren · Klick auf Tüftelbank: öffnen · R: neue Welt</div>
+<div id="hud">WASD / Pfeiltasten · Maus gedrückt halten: Bäume, Büsche, Gras &amp; Blumen abbauen · Mausrad: Slot wechseln · Strg+Mausrad / +/−: Zoom · E / Esc: Inventar &amp; Basteln · Linksklick: Platzieren · Rechtsklick auf Tüftelbank: öffnen · R: neue Welt</div>
 <script>
 const T=16;
 let seed=(Math.random()*1e9)|0;
@@ -241,6 +248,7 @@ const rockS=[
 ];
 const bigS=mk(32,28,g=>{g.drawImage(rock(32,22,GR,{s:7,moss:1,cr:[[12,8,7],[22,10,5]]}),0,6);g.drawImage(rock(14,12,GR,{s:8,cr:[[6,3,4]]}),4,0)});
 const sprOf=q=>{const k=q.tree;return k<=5?treeS[k-1]:k===6?bushS[q.v]:k===7?grassS[q.v]:k===8?flowerS[q.v]:k<14?rockS[k-9]:bigS};
+const holdingPlaceable=()=>{const h=slots[sel];return !!h&&!!ITEMS[h.id].place};
 const holdingPick=()=>{const h=slots[sel];return !!h&&h.id==='pickaxe'};
 const choppable=q=>!q.fallAt&&((q.tree>=1&&q.tree<=8)||(q.tree>=9&&q.tree<=13&&holdingPick()));
 const needOf=k=>k===6?5:k>=9?3:10; /* Sekunden: Baum 10, Busch halb so lang */
@@ -290,7 +298,7 @@ addEventListener('pointerup',e=>{if(e.pointerType==='mouse')mouse.down=false});
 addEventListener('blur',()=>{mouse.down=false});
 document.documentElement.addEventListener('mouseleave',()=>{mouse.in=false;mouse.down=false});
 function hoverTile(){const r=cv.getBoundingClientRect();return{x:Math.floor((Math.round(cam.x)+(mouse.x-r.left)/S)/T),y:Math.floor((Math.round(cam.y)+(mouse.y-r.top)/S)/T)}}
-const REACH=1.5; /* Abbau-Distanz in Kacheln (Abstand Spieler -> Kachelmitte) */
+const REACH=2.2; /* Abbau-Distanz in Kacheln (Abstand Spieler -> Kachelmitte) */
 function inRange(tx,ty){return Math.hypot((tx+.5)*T-p.x,(ty+.5)*T-(p.y-1.5))<=REACH*T}
 function leaves(x,y,n,cols=['#3fae45','#62cc55']){for(let i=0;i<n;i++)parts.push({x:x+(Math.random()-.5)*10,y:y+(Math.random()-.5)*6+8,z:6+Math.random()*8,vx:(Math.random()-.5)*34,vy:(Math.random()-.5)*10,vz:10+Math.random()*24,age:0,c:Math.random()<.5?cols[0]:cols[1]})}
 function hit(t){const q=t.q;q.hitAt=gt;p.swing=1;leaves(t.x*T+8+q.sx,t.y*T+T+q.sy-sprOf(q).height*.6,3,leafC(q))}
@@ -329,7 +337,7 @@ function pickupStep(dt){
 function chopStep(dt){
   p.swing=Math.max(0,p.swing-dt*3.5);
   let tgt=null;
-  if(mouse.in&&!invOpen){const h=hoverTile(),q=tile(h.x,h.y);if(choppable(q)&&inRange(h.x,h.y))tgt={q,x:h.x,y:h.y}}
+  if(mouse.in&&!invOpen&&!holdingPlaceable()){const h=hoverTile(),q=tile(h.x,h.y);if(choppable(q)&&inRange(h.x,h.y))tgt={q,x:h.x,y:h.y}}
   p.chop=null;
   if(tgt&&mouse.down){
     const q=tgt.q;
@@ -359,7 +367,7 @@ function drawHand(sx,sy,t){
   if(holdingPick()){
     let a=p.fx<0?-.5:.5;
     if(p.chop){const wind=state.tq&&mouse.down?Math.min(1,state.hitT/.5):0;a=Math.atan2(p.chop.dx,-p.chop.dy)-.9*wind+.7*p.swing}
-    ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.drawImage(PICK,-6,-11);ctx.restore();return;
+    ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.drawImage(PICK,-8,-15);ctx.restore();return;
   }
   x-=2;y-=2;
   ctx.fillStyle='#aab2cf';ctx.fillRect(x,y,4,4);
@@ -380,26 +388,36 @@ const keys={};
 /* ---------- Inventar: Hotbar (Slots 0-4) + 3x5 Raster (Slots 5-19) ---------- */
 const MAXSTACK=99,NSL=20,slots=new Array(NSL).fill(null);
 const invEl=document.getElementById('hotbar'),hrow=document.createElement('div'),grid=document.createElement('div'),slotEls=[];
-hrow.id='hrow';grid.id='grid';invEl.append(hrow,grid);
+hrow.id='hrow';grid.id='grid';
+const tInv=document.createElement('div');tInv.className='ptitle';tInv.textContent='INVENTAR';
+const sep=document.createElement('div');sep.className='sep';
+invEl.append(tInv,hrow,grid,sep,document.getElementById('craft'));
 for(let i=0;i<NSL;i++){const d=document.createElement('div');d.className='slot';d.dataset.i=i;(i<5?hrow:grid).appendChild(d);slotEls.push(d)}
 let sel=0,invOpen=false,drag=null,station='hand';
 const ITEMS={wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},stone:{name:'Stein'}};
 const maxOf=id=>ITEMS[id].max||MAXSTACK;
 const ICONS={};
-function icon(id,fn){const c=document.createElement('canvas');c.width=10;c.height=8;fn(c.getContext('2d'));ICONS[id]=c.toDataURL()}
+function icon(id,fn,w=10,h=8){const c=document.createElement('canvas');c.width=w;c.height=h;fn(c.getContext('2d'));ICONS[id]=c.toDataURL()}
+/* Spitzhacke: 16x16, zeigt nach oben, Kopf = sauberer Bogen mit dunkler Kontur, Griff unten bei (7-8, 15) */
+const PICK=mk(16,16,g=>{
+  const m=[];for(let y=0;y<16;y++){m.push([]);for(let x=0;x<16;x++)m[y].push(null)}
+  for(let y=0;y<=11;y++)for(let x=0;x<16;x++){
+    const dx=x-7.5,dy=y-10,r=Math.hypot(dx,dy);
+    if(r>=4.3&&r<=6.5)m[y][x]=r>5.7?(dx<0?'#f6d08a':'#e6bd7a'):(r<4.9?'#a8743a':'#c8964f');
+  }
+  for(let y=5;y<=14;y++){m[y][7]='#d9a964';m[y][8]='#a8743a'}
+  for(let y=0;y<16;y++)for(let x=0;x<16;x++){
+    if(m[y][x])continue;
+    for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]){const r=m[y+b]&&m[y+b][x+a];if(r){px(g,'#3b2410',x,y);break}}
+  }
+  for(let y=0;y<16;y++)for(let x=0;x<16;x++)if(m[y][x])px(g,m[y][x],x,y);
+});
 icon('wood',g=>{px(g,'#7a4a24',1,2,8,4);px(g,'#e8b46a',2,3,6,2);px(g,'#f6d08a',2,3,6,1);px(g,'#c98f4a',4,4,2,1)});
 icon('planks',g=>{for(const y of [1,3,5]){px(g,'#c8964f',1,y,8,2);px(g,'#e6bd7a',1,y,8,1);px(g,'#8a5f2e',1,y+1,1,1)}px(g,'#7a4a24',1,7,8,1)});
 icon('stick',g=>{for(let i=0;i<6;i++){px(g,'#8a5f2e',1+i,6-i);px(g,'#c8964f',2+i,6-i);px(g,'#8a5f2e',3+i,7-i);px(g,'#c8964f',4+i,7-i)}});
 icon('bench',g=>{px(g,'#f0c985',0,1,10,1);px(g,'#d9a964',0,2,10,2);px(g,'#8a5f2e',0,4,10,1);px(g,'#5b3a1c',1,5,2,3);px(g,'#5b3a1c',7,5,2,3);px(g,'#5fe8ff',4,0,2,1);px(g,'#2f6fcf',6,2,3,1)});
-icon('pickaxe',g=>{for(let i=0;i<6;i++){px(g,'#8a5f2e',1+i,7-i);px(g,'#c8964f',2+i,7-i)}px(g,'#7a4a24',4,0,5,1);px(g,'#e6bd7a',3,1,6,1);px(g,'#c8964f',8,2,2,2);px(g,'#c8964f',2,2,2,2);px(g,'#7a4a24',9,4);px(g,'#7a4a24',2,4)});
+icon('pickaxe',g=>{g.drawImage(PICK,2,0)},20,16);
 icon('stone',g=>{px(g,'#454b63',1,2,8,5);px(g,'#8a91a8',2,2,6,4);px(g,'#b8bfd4',2,2,3,1);px(g,'#6a7190',6,5,2,1)});
-/* Spitzhacke in der Hand: 12x12, zeigt nach oben, Griff unten bei (6,11) */
-const PICK=mk(12,12,g=>{
-  px(g,'#7a4a24',3,0,6,1);px(g,'#e6bd7a',2,1,8,1);px(g,'#c8964f',1,2,10,1);px(g,'#8a5f2e',0,2,1,1);px(g,'#8a5f2e',11,2,1,1);
-  px(g,'#c8964f',0,3,2,1);px(g,'#c8964f',10,3,2,1);px(g,'#7a4a24',0,4,1,1);px(g,'#7a4a24',11,4,1,1);
-  px(g,'#5b3a1c',5,3,2,1);
-  for(let y=4;y<12;y++){px(g,'#8a5f2e',5,y);px(g,'#c8964f',6,y)}
-});
 /* Tüftelbank: 16x20, Kristall wird live darüber gezeichnet (schwebt + leuchtet) */
 const BENCH=mk(16,20,g=>{
   px(g,'#5b3a1c',1,13,3,7);px(g,'#7a4a24',1,13,1,7);px(g,'#5b3a1c',12,13,3,7);px(g,'#7a4a24',12,13,1,7);
@@ -458,19 +476,19 @@ function endDrag(x,y){
 }
 /* ---------- Basteln ---------- */
 const RECIPES=[
-  {st:'hand',out:{id:'bench',n:1},in:[{id:'wood',n:6}]},
+  {st:'hand',out:{id:'bench',n:1},in:[{id:'wood',n:4}]},
   {st:'bench',out:{id:'planks',n:2},in:[{id:'wood',n:1}]},
-  {st:'bench',out:{id:'stick',n:2},in:[{id:'planks',n:1}]},
-  {st:'bench',out:{id:'pickaxe',n:1},in:[{id:'stick',n:2},{id:'wood',n:4}]}
+  {st:'bench',out:{id:'stick',n:2},in:[{id:'planks',n:2}]},
+  {st:'bench',out:{id:'pickaxe',n:1},in:[{id:'stick',n:2},{id:'planks',n:4}]}
 ];
 const craftEl=document.getElementById('craft');
 function countItem(id){let n=0;for(const s of slots)if(s&&s.id===id)n+=s.n;return n}
 function removeItem(id,n){for(let i=NSL-1;i>=0&&n>0;i--){const s=slots[i];if(s&&s.id===id){const m=Math.min(s.n,n);s.n-=m;n-=m;if(s.n<=0)slots[i]=null}}}
 const hasAll=r=>r.in.every(x=>countItem(x.id)>=x.n);
 function renderCraft(){
-  craftEl.style.display=invOpen?'block':'none';if(!invOpen)return;
+  craftEl.style.display=invOpen?'block':'none';sep.style.display=invOpen?'block':'none';if(!invOpen)return;
   const list=RECIPES.filter(r=>r.st==='hand'||(station==='bench'&&r.st==='bench'));
-  craftEl.innerHTML='<h3>'+(station==='bench'?'Tüftelbank':'Basteln')+'</h3>'+list.map(r=>{
+  craftEl.innerHTML='<h3>'+(station==='bench'?'TÜFTELBANK':'BASTELN')+'</h3>'+list.map(r=>{
     const ok=hasAll(r);
     return '<div class="rec '+(ok?'ok':'no')+'" data-r="'+RECIPES.indexOf(r)+'"><img src="'+ICONS[r.out.id]+'"><div class="t"><b>'+(r.out.n>1?r.out.n+'× ':'')+ITEMS[r.out.id].name+'</b><i>'+
       r.in.map(x=>'<span class="'+(countItem(x.id)<x.n?'miss':'')+'">'+x.n+'× '+ITEMS[x.id].name+'</span>').join(' + ')+'</i></div></div>';
@@ -491,7 +509,7 @@ craftEl.addEventListener('pointerdown',e=>e.stopPropagation());
 craftEl.addEventListener('click',e=>{const row=e.target.closest('.rec');if(row)craft(RECIPES[+row.dataset.r])});
 
 /* ---------- Platzieren & Benutzen (Rechtsklick = platzieren, Klick auf Tüftelbank = öffnen) ---------- */
-const INTERACT=2; /* Kacheln */
+const INTERACT=3; /* Kacheln */
 const nearBench=b=>Math.hypot((b.x+.5)*T-p.x,(b.y+.5)*T-(p.y-1.5))<=INTERACT*T;
 function tileFree(x,y){
   const q=tile(x,y);
@@ -510,8 +528,8 @@ addEventListener('pointerdown',e=>{
   if(e.pointerType!=='mouse'||invOpen)return;
   mouse.x=e.clientX;mouse.y=e.clientY;mouse.in=true;
   const h=hoverTile();
-  if(e.button===0){const b=placed.get(key(h.x,h.y));if(b&&nearBench(b))setInv(true,'bench')}
-  else if(e.button===2){const it=slots[sel];if(it&&ITEMS[it.id].place&&canPlace(h.x,h.y))placeAt(h.x,h.y)}
+  if(e.button===0){const it=slots[sel];if(it&&ITEMS[it.id].place&&canPlace(h.x,h.y))placeAt(h.x,h.y)}
+  else if(e.button===2){const b=placed.get(key(h.x,h.y));if(b&&nearBench(b))setInv(true,'bench')}
 });
 invEl.addEventListener('pointerdown',e=>{
   e.stopPropagation();

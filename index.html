@@ -318,10 +318,12 @@ function spawn(){
 }
 function newWorld(){seed=(Math.random()*1e9)|0;rawC.clear();landC.clear();tileC.clear();mobs.length=0;felled.clear();items.length=0;placed.clear();roomP.clear();bridges.clear();parts.length=0;falling.length=0;state.tq=null;inside=null;curt=null;spawn();sheeps.length=0;sheepTopUp(true);sheepPeek()}
 
+/* kleine Fackeln (normal und blau) blockieren nicht */
+const blocks=(m,k)=>{const f=m.get(k);return !!f&&!isHandTorch(f.id)};
 function collide(px_,py_){
   const l=px_-4,r=px_+4,t=py_-3,b=py_;
   const tx0=Math.floor(l/T),tx1=Math.floor(r/T),ty0=Math.floor(t/T),ty1=Math.floor(b/T);
-  for(let ty=ty0;ty<=ty1;ty++)for(let tx=tx0;tx<=tx1;tx++)if((!tile(tx,ty).land&&!bridges.has(key(tx,ty)))||placed.has(key(tx,ty)))return true;
+  for(let ty=ty0;ty<=ty1;ty++)for(let tx=tx0;tx<=tx1;tx++)if((!tile(tx,ty).land&&!bridges.has(key(tx,ty)))||blocks(placed,key(tx,ty)))return true;
   for(let ty=ty0-2;ty<=ty1+1;ty++)for(let tx=tx0-2;tx<=tx1+1;tx++){
     const q=tile(tx,ty),k=q.tree;if(!k||q.fallAt||k===7||k===8||k===15)continue;
     const base=ty*T+T+q.sy,bx=tx*T+q.sx;
@@ -445,6 +447,15 @@ function drawHand(sx,sy,t){
     const off=wind+5*p.swing;x+=p.chop.dx*off;y+=p.chop.dy*off;
   }
   x=Math.round(x);y=Math.round(y);
+  const age=gt-slash.t0;
+  if(age>=0&&age<SLASH_DUR&&!inside&&!p.chop){
+    const an=drawSlash(sx,sy,age),tool=holdingPick()||holdingAxe()||holdingSword(),far=slash.R-(tool?12:3), /* Spitze bzw. Hand liegt auf dem Schweif */
+      out=Math.min(1,age/SLASH_DUR/.12,(1-age/SLASH_DUR)/.2),hr=8+(far-8)*Math.max(0,out),hx=Math.round(sx+Math.cos(an)*hr),hy=Math.round(sy-9+Math.sin(an)*hr);
+    if(holdingPick()||holdingAxe()||holdingSword()){ctx.save();ctx.translate(hx,hy);ctx.rotate(an+Math.PI/2);ctx.drawImage(SPR[slots[sel].id],-8,-15);ctx.restore()}
+    else if(holdingTorch()){ctx.fillStyle='#8a5f2e';ctx.fillRect(hx-1,hy-7,2,9);drawFlame(hx,hy-7,1,0,isBlue(slots[sel].id))}
+    else{ctx.fillStyle='#aab2cf';ctx.fillRect(hx-2,hy-2,4,4)}
+    return;
+  }
   if(eat.on&&slots[sel]&&FOODV[slots[sel].id]&&ICONC[slots[sel].id]){
     const bite=Math.abs(Math.sin(eat.t*Math.PI*4)),im=ICONC[slots[sel].id],ex=Math.round(sx+p.fx*4),ey=Math.round(sy-12-bite*2);
     ctx.fillStyle='#aab2cf';ctx.fillRect(ex-2,ey+2,4,4);ctx.drawImage(im,ex-(im.width>>1),ey-(im.height>>1));return;
@@ -1024,21 +1035,43 @@ function sheepHit(s){
     sheeps.splice(sheeps.indexOf(s),1);
   }
 }
+/* ---------- Schlag: Viertelkreis in Richtung Maus/Finger ---------- */
+const SLASH_DUR=.26,SLASH_CD=.34,ARC=Math.PI/2;
+const slash={t0:-9,a:0,dir:1,R:28,k:'hand'};
+function weaponKind(){const id=slots[sel]&&slots[sel].id;return id==='stonesword'?'stone':id==='sword'?'wood':(holdingAxe()||holdingPick())?'tool':'hand'}
+const SLASH_R={hand:28,tool:33,wood:44,stone:52}; /* Reichweite in Pixeln */
 addEventListener('pointerdown',e=>{
-  if(e.pointerType!=="mouse"||e.button!==0||invOpen||inside||curt||holdingPlaceable())return;
+  if(e.pointerType!=="mouse"||e.button!==0||e.target!==cv||invOpen||inside||curt||holdingPlaceable()||gt-slash.t0<SLASH_CD)return;
   const r=cv.getBoundingClientRect(),wx=Math.round(cam.x)+(e.clientX-r.left)/S,wy=Math.round(cam.y)+(e.clientY-r.top)/S;
-  let best=null,bd=1e9,mob=null;
-  for(const m of mobs){
-    if(m.age<1.2||m.burn>0||Math.abs(wx-m.x)>12||wy<m.y-(m.k==='jelly'?32:22)||wy>m.y+4||Math.hypot(m.x-p.x,m.y-p.y)>REACH*T*(holdingSword()?1.5:1)+6)continue;
-    const dd=Math.hypot(wx-m.x,wy-(m.y-(m.k==='jelly'?16:8)));if(dd<bd){bd=dd;mob=m}
+  const a=Math.atan2(wy-(p.y-9),wx-p.x),k=weaponKind(),R=SLASH_R[k];
+  const inArc=(x,y)=>{const dx=x-p.x,dy=y-(p.y-9),d=Math.hypot(dx,dy);if(d>R+8)return false;if(d<10)return true;
+    const diff=Math.atan2(Math.sin(Math.atan2(dy,dx)-a),Math.cos(Math.atan2(dy,dx)-a));return Math.abs(diff)<=ARC/2+Math.asin(Math.min(1,7/d))};
+  const ms=mobs.filter(m=>!(m.age<1.2||m.burn>0||gt-m.hitAt<=.3)&&inArc(m.x,m.y-(m.k==='jelly'?16:8)));
+  const ss=sheeps.filter(o=>gt-o.hitAt>.3&&inArc(o.x,o.y-7));
+  if(!ms.length&&!ss.length){ /* Baum, Stein, Bank angeklickt: abbauen statt zuschlagen */
+    const h=hoverTile(),hk=key(h.x,h.y);
+    if((placed.get(hk)||bridges.get(hk)||choppable(tile(h.x,h.y)))&&inRange(h.x,h.y))return;
   }
-  if(mob){if(gt-mob.hitAt>.3)mobHit(mob);return}
-  for(const s of sheeps){
-    if(Math.abs(wx-s.x)>9||wy<s.y-16||wy>s.y+3||Math.hypot(s.x-p.x,s.y-p.y)>REACH*T*(holdingSword()?1.5:1)+6)continue;
-    const dd=Math.hypot(wx-s.x,wy-(s.y-6));if(dd<bd){bd=dd;best=s}
-  }
-  if(best&&gt-best.hitAt>.3)sheepHit(best);
+  ms.forEach(mobHit);ss.forEach(sheepHit);
+  slash.t0=gt;slash.a=a;slash.R=R;slash.k=k;slash.dir=-slash.dir; /* abwechselnd hin und zurück */
+  p.swing=0;p.up=false;
+  if(Math.abs(Math.cos(a))>=Math.abs(Math.sin(a)))p.fx=Math.sign(Math.cos(a));else{p.fx=0;p.up=Math.sin(a)<0}
 });
+const SLASH_COL={hand:['#ffffff','#dfe3f2'],tool:['#ffffff','#d9d2c0'],wood:['#fffbe8','#f2c46a'],stone:['#ffffff','#6fd8ff']};
+function drawSlash(sx,sy,age){
+  const k=age/SLASH_DUR,R=slash.R,sw=slash.k==='wood'||slash.k==='stone';
+  const ease=x=>1-Math.pow(1-Math.min(1,Math.max(0,x)),3);
+  const head=ease(k/.6),tail=ease((k-.3)/.7),start=slash.a-slash.dir*ARC/2;
+  const [c1,c2]=SLASH_COL[slash.k],W=slash.k==='stone'?13:slash.k==='wood'?10:5,cx=sx,cy=sy-9,N=Math.ceil(R*2);
+  const dot=(an,r,col,al,z=1)=>{ctx.globalAlpha=al;ctx.fillStyle=col;ctx.fillRect(Math.round(cx+Math.cos(an)*r),Math.round(cy+Math.sin(an)*r),z,z)};
+  for(let i=0;i<=N;i++){
+    const f=i/N,an=start+slash.dir*ARC*(tail+(head-tail)*f),th=Math.max(1,W*Math.sin(f*Math.PI*.62)),fade=(.25+.75*f)*(1-Math.max(0,k-.7)/.3);
+    for(let d=0;d<th;d++)dot(an,R-d,d<2?c1:c2,fade*(d<2?1:.8*(1-d/th)),2);
+  }
+  if(sw&&k<.75)for(let i=0;i<5;i++){const an=start+slash.dir*ARC*head-slash.dir*i*.13;dot(an,R+2+i%3*2+k*6,i%2?c2:c1,1-k,i<2?2:1)}
+  ctx.globalAlpha=1;
+  return start+slash.dir*ARC*head;
+}
 function drawSheep(s,cx,cy,t){
   const age=t-s.hitAt,hurt=age<.2,d=s.dir,fl=s.flee>0;
   const sx=Math.round(s.x-cx)+(hurt?Math.round(Math.sin(age*60)*1.5):0),sy=Math.round(s.y-cy);
@@ -1456,12 +1489,27 @@ const NIGHT=[[0,.38],[.07,0],[.66,0],[.73,.25],[.785,.68],[.95,.68],[1,.38]];
 /* Lichtkreis in harten Stufen (Pixel-Look), wird einmal gebaut */
 const GLOW=mk(96,96,g=>{for(const [r,a] of [[48,.22],[40,.25],[31,.3],[22,.3]])for(let y=-r;y<r;y++){const w=Math.round(Math.sqrt(r*r-(y+.5)*(y+.5)));g.fillStyle='rgba(0,0,0,'+a+')';g.fillRect(48-w,48+y,w*2,1)}});
 const ltC=document.createElement('canvas'),ltG=ltC.getContext('2d');
+/* Blaues Licht: faerbt die Umgebung blau (multiply schluckt Rot/Gruen) und gluet um die Flamme (lighter) */
+function blueLight(x,y,rad,s){
+  const f=1+Math.sin(performance.now()/90+x)*.025;rad*=f;
+  const spot=(mode,r,stops)=>{ctx.globalCompositeOperation=mode;const g=ctx.createRadialGradient(x,y,0,x,y,r);for(const [o,c] of stops)g.addColorStop(o,c);ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2)};
+  ctx.save();
+  spot('multiply',rad,[[0,'rgba(50,120,255,'+s+')'],[.55,'rgba(40,100,255,'+s*.85+')'],[1,'rgba(30,80,255,0)']]);
+  spot('lighter',rad*.85,[[0,'rgba(20,110,255,'+s*.5+')'],[.45,'rgba(10,70,230,'+s*.22+')'],[1,'rgba(0,40,200,0)']]);
+  ctx.restore();
+}
+function blueLights(cx,cy,n){
+  const s=.3+.65*Math.min(1,n/.68); /* tagsueber dezent, nachts kraeftig */
+  for(const m of mobs)if(m.k==='jelly')blueLight(Math.round(m.x)-cx,Math.round(m.y)-cy-28,72,s); /* Gluehqualle leuchtet wie eine blaue Fackel */
+  for(const f of placed.values())if(isBlue(f.id))blueLight(f.x*T+8-cx,f.y*T+(isStandTorch(f.id)?-8:4)-cy,isStandTorch(f.id)?96:44,s);
+  if(holdingTorch()&&isBlue(slots[sel].id))blueLight(p.x-cx,p.y-8-cy,48,s);
+}
 function drawLight(){
   let i=1;while(NIGHT[i][0]<dayC)i++;
   const [a,va]=NIGHT[i-1],[b,vb]=NIGHT[i],n=va+(vb-va)*(dayC-a)/(b-a);
   const warm=Math.max(0,1-Math.min(dayC,1-dayC,Math.abs(dayC-DAY_PART))/.09)*.16*Math.max(0,1-n/.6);
   if(warm>0){ctx.fillStyle='rgba(255,120,30,'+warm+')';ctx.fillRect(0,0,W,H)}
-  if(n<=0)return;
+  if(n<=0){blueLights(Math.round(cam.x),Math.round(cam.y),0);return}
   if(ltC.width!==W||ltC.height!==H){ltC.width=W;ltC.height=H}
   ltG.globalCompositeOperation='source-over';ltG.clearRect(0,0,W,H);
   ltG.fillStyle='rgba(3,6,30,'+n+')';ltG.fillRect(0,0,W,H);
@@ -1475,10 +1523,7 @@ function drawLight(){
   for(const f of placed.values())if(isTorch(f.id))glow(f.x*T+8,f.y*T+4,isStandTorch(f.id)?96:40);
   if(holdingTorch())glow(p.x,p.y-8,44);
   ctx.drawImage(ltC,0,0);
-  /* bläulicher Schimmer um blaue Fackeln */
-  const tint=(x,y,rad)=>{const g=ctx.createRadialGradient(x-cx,y-cy,0,x-cx,y-cy,rad);g.addColorStop(0,'rgba(40,140,255,'+n*.3+')');g.addColorStop(1,'rgba(40,140,255,0)');ctx.fillStyle=g;ctx.fillRect(x-cx-rad,y-cy-rad,rad*2,rad*2)};
-  for(const f of placed.values())if(isBlue(f.id))tint(f.x*T+8,f.y*T+4,isStandTorch(f.id)?96:40);
-  if(holdingTorch()&&isBlue(slots[sel].id))tint(p.x,p.y-8,44);
+  blueLights(cx,cy,n);
   mobGlow();
 }
 
@@ -1657,7 +1702,7 @@ function cursorBox(sx,sy,ok,t){
 const RW=5,RH=7,EXT={x:2,y:6}; /* Ausgang = Kachel unten Mitte */
 function collideIn(x,y){
   if(x-4<0||x+4>RW*T||y-3<0||y>RH*T)return true;
-  for(let ty=Math.floor((y-3)/T);ty<=Math.floor(y/T);ty++)for(let tx=Math.floor((x-4)/T);tx<=Math.floor((x+4)/T);tx++)if(roomP.has(key(tx,ty)))return true;
+  for(let ty=Math.floor((y-3)/T);ty<=Math.floor(y/T);ty++)for(let tx=Math.floor((x-4)/T);tx<=Math.floor((x+4)/T);tx++)if(blocks(roomP,key(tx,ty)))return true;
   return false;
 }
 /* Im Zelt platzierbar: alles ausser Gebaeuden (Zelt) und Bruecken (brauchen Wasser); Ausgang und Kachel davor bleiben frei */
@@ -1695,6 +1740,8 @@ function renderInside(t){
   for(const b of roomP.values())if(!b.main)li.push({y:b.id==='bed'?b.y*T:(b.y+1)*T-1,b});
   li.sort((a,c)=>a.y-c.y);
   for(const e of li){if(e.player)drawPlayer(o.x+Math.round(p.x),o.y+Math.round(p.y),t);else(e.b.id==='bed'?drawBed:drawerOf(e.b.id))(e.b,-o.x,-o.y,t)}
+  for(const b of roomP.values())if(isBlue(b.id))blueLight(o.x+b.x*T+8,o.y+b.y*T+(isStandTorch(b.id)?-8:4),isStandTorch(b.id)?80:44,.6);
+  if(holdingTorch()&&isBlue(slots[sel].id))blueLight(o.x+p.x,o.y+p.y-8,48,.6);
   for(const a of parts){
     ctx.globalAlpha=Math.max(0,Math.min(1,(1.1-a.age)*4));
     ctx.fillStyle=a.c;ctx.fillRect(Math.round(a.x+o.x),Math.round(a.y+o.y-a.z),2,2);

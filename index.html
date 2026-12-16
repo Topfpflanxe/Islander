@@ -949,7 +949,7 @@ addEventListener('pointerdown',e=>{
   const h=hoverTile();
   {const tb=placed.get(key(h.x,h.y));if(e.button===0&&tb&&tb.id==='tent'&&tb.root&&Math.hypot((tb.x+.5)*T-p.x,(tb.y+.5)*T-(p.y-1.5))<=2*T){startFade(()=>{inside={rx:p.x,ry:p.y};p.x=EXT.x*T+8;p.y=EXT.y*T-4;p.fx=0;p.up=true});return}}
   if(e.button===0){const it=slots[sel];if(it&&holdingPlaceable()&&canPlace(h.x,h.y))placeAt(h.x,h.y)}
-  else if(e.button===2){const b=placed.get(key(h.x,h.y));if(b&&b.id==='bench'&&nearBench(b))setInv(true,'bench');else if(b&&b.id==='furnace'&&nearBench(b))setInv(true,'furnace',b);else if(slots[sel]&&slots[sel]&&isHandTorch(slots[sel].id))lit=!lit;else{const it=slots[sel];if(it&&FOODV[it.id]){if(hunger<10){eat.on=true;eat.t=0;eat.id=it.id}}else if(e.target===cv){e.preventDefault();wpOpen(h.x,h.y)}}}
+  else if(e.button===2){const b=placed.get(key(h.x,h.y));if(b&&b.id==='bench'&&nearBench(b))setInv(true,'bench');else if(b&&b.id==='furnace'&&nearBench(b))setInv(true,'furnace',b);else if(slots[sel]&&slots[sel]&&isHandTorch(slots[sel].id))lit=!lit;else{const it=slots[sel];if(it&&FOODV[it.id]){if(hunger<10){eat.on=true;eat.t=0;eat.id=it.id}}}}
 });
 invEl.addEventListener('pointerdown',e=>{
   e.stopPropagation();
@@ -2021,7 +2021,7 @@ for(const n of ['pointerup','pointercancel','lostpointercapture'])mapCv.addEvent
 mapEl.addEventListener('wheel',e=>{e.preventDefault();e.stopPropagation();mapZoomAt(e.deltaY<0?1.2:1/1.2,...mapMid(e))},{passive:false});
 
 /* ---------- Wegpunkte: Fenster (Rechtsklick) und Richtungspfeile ---------- */
-const waypoints=[],WP_NEAR=20;let wpEdit=null;
+const waypoints=[],WP_NEAR=10;let wpEdit=null;
 const wpBox=document.createElement('div');
 wpBox.style.cssText='display:none;position:fixed;inset:0;z-index:60;align-items:center;justify-content:center;background:rgba(8,12,24,.6);font:bold 14px Inselpixel,monospace;color:#fff';
 const wpIn='box-sizing:border-box;width:100%;min-width:0;padding:8px;margin-top:4px;font:inherit;color:#fff;background:#0e1528;border:3px solid #5b7bc0;border-radius:6px',
@@ -2066,7 +2066,7 @@ function wpArrows(){
     const o=waypoints[i],on=!hide&&o&&o.show&&Math.hypot(o.x-me.x,o.y-me.y)>WP_NEAR;
     el.style.display=on?'block':'none';if(!on)return;
     const dx=(o.x+.5)*T-p.x,dy=(o.y+.5)*T-(p.y-8),mx=innerWidth/2,my=innerHeight/2,
-      k=Math.min((mx-26)/Math.abs(dx||1e-6),(my-40)/Math.abs(dy||1e-6)),ax=mx+dx*k;
+      k=Math.min((mx-26)/Math.abs(dx||1e-6),(my-40)/Math.abs(dy||1e-6),S),ax=mx+dx*k;
     el.style.left=ax-17+'px';el.style.top=my+dy*k-17+'px';
     const g=el.firstChild.getContext('2d');g.clearRect(0,0,17,17);g.drawImage(pixArrow(Math.atan2(dy,dx),o.color),0,0);
     const n=el.lastChild;if(n.textContent!==o.name)n.textContent=o.name;

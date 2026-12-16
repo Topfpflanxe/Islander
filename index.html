@@ -965,7 +965,7 @@ addEventListener('pointermove',e=>{if(drag){drag.ghost.style.left=e.clientX+'px'
 addEventListener('pointerup',e=>{endDrag(e.clientX,e.clientY)});
 addEventListener('pointercancel',()=>endDrag(-1,-1));
 renderInv();
-addEventListener('keydown',e=>{keys[e.code]=true;if(!e.repeat&&((e.code==='KeyC'&&(keys.Digit0||keys.Numpad0))||((e.code==='Digit0'||e.code==='Numpad0')&&keys.KeyC)))toggleCreative();if(!e.repeat&&((e.code==='KeyC'&&(keys.Digit9||keys.Numpad9))||((e.code==='Digit9'||e.code==='Numpad9')&&keys.KeyC)))toggleFast();const m=/^(?:Digit|Numpad)([1-5])$/.exec(e.code);if(m&&!e.repeat){const i=+m[1]-1;selectSlot(sel===i?-1:i)}if(e.code==='KeyE'&&!e.repeat)toggleInv();if(e.code==='Escape'&&invOpen)toggleInv();if(e.code.startsWith('Arrow'))e.preventDefault();if(e.code==='KeyR')newWorld();if(e.code==='Equal'||e.code==='NumpadAdd')setZoom(zoom+1);if(e.code==='Minus'||e.code==='NumpadSubtract')setZoom(zoom-1)});
+addEventListener('keydown',e=>{keys[e.code]=true;if(!e.repeat&&((e.code==='KeyC'&&(keys.Digit0||keys.Numpad0))||((e.code==='Digit0'||e.code==='Numpad0')&&keys.KeyC)))toggleCreative();if(!e.repeat&&((e.code==='KeyC'&&(keys.Digit9||keys.Numpad9))||((e.code==='Digit9'||e.code==='Numpad9')&&keys.KeyC)))toggleFast();const m=/^(?:Digit|Numpad)([1-5])$/.exec(e.code);if(m&&!e.repeat){const i=+m[1]-1;selectSlot(sel===i?-1:i)}if(e.code==='KeyE'&&!e.repeat)toggleInv();if(e.code==='Escape'&&invOpen)toggleInv();if(e.code.startsWith('Arrow'))e.preventDefault();if(e.code==='Equal'||e.code==='NumpadAdd')setZoom(zoom+1);if(e.code==='Minus'||e.code==='NumpadSubtract')setZoom(zoom-1)});
 addEventListener('keyup',e=>{keys[e.code]=false});
 const tv={x:0,y:0};
 
@@ -1952,20 +1952,38 @@ function mapDraw(){
   /* Wegpunkte (ausgeblendete blass) */
   for(const o of waypoints){
     const x=sx(o.x+.5),y=sy(o.y+.5);
-    g.globalAlpha=o.show?1:.4;g.beginPath();g.moveTo(x,y-8*d);g.lineTo(x+7*d,y);g.lineTo(x,y+8*d);g.lineTo(x-7*d,y);g.closePath();
-    g.lineWidth=3*d;g.strokeStyle='#0e1528';g.stroke();g.fillStyle=o.color;g.fill();
+    const n=Math.round(2*d)*9;g.globalAlpha=o.show?1:.4;g.drawImage(wpPin(o.color),x-n/2,y-n/2,n,n);
+    g.lineWidth=3*d;g.strokeStyle='#0e1528';
     g.font='bold '+12*d+'px monospace';g.textAlign='center';g.strokeText(o.name,x,y-12*d);g.fillStyle='#fff';g.fillText(o.name,x,y-12*d);g.globalAlpha=1;
   }
   /* Spieler: Pfeil in Blickrichtung mit pulsierendem Ring */
   const mx=sx(me.x+.5),my=sy(me.y+.5),t=(gt*.8)%1;
   g.lineWidth=2*d;g.strokeStyle='rgba(255,255,255,'+(1-t)+')';g.beginPath();g.arc(mx,my,(10+t*18)*d,0,7);g.stroke();
-  g.save();g.translate(mx,my);g.rotate(p.fx>0?Math.PI/2:p.fx<0?-Math.PI/2:p.up?0:Math.PI);g.scale(d,d);
-  g.beginPath();g.moveTo(0,-12);g.lineTo(9,9);g.lineTo(0,4);g.lineTo(-9,9);g.closePath();g.lineWidth=5;g.strokeStyle='#0e1528';g.stroke();g.fillStyle='#ffe14a';g.fill();g.restore();
+  const an=Math.round(2*d)*17;g.drawImage(pixArrow(p.fx>0?0:p.fx<0?Math.PI:p.up?-Math.PI/2:Math.PI/2,'#ffe14a'),mx-an/2,my-an/2,an,an);
+  mapTipUpdate();
   const txt=me.x+', '+me.y;if(mapInfo.textContent!==txt)mapInfo.textContent=txt;
 }
 function mapToggle(){
   mapOpen=!mapOpen;mapEl.style.display=mapOpen?'block':'none';mouse.down=false;
   if(mapOpen){if(invOpen)toggleInv();mapX=mapY=0}
+}
+/* Pixel-Wegpunkt und Pixel-Pfeil */
+const PINMAP=['....o....','...ofo...','..ohffo..','.ohhfffo.','ohffffffo','.offfffo.','..offfo..','...ofo...','....o....'],pinC=new Map(),arrC=new Map();
+function wpPin(col){
+  let c=pinC.get(col);
+  if(!c){c=mk(9,9,g=>PINMAP.forEach((row,y)=>[...row].forEach((ch,x)=>{if(ch==='.')return;g.fillStyle=ch==='o'?'#0e1528':col;g.fillRect(x,y,1,1);if(ch==='h'){g.fillStyle='rgba(255,255,255,.55)';g.fillRect(x,y,1,1)}})));pinC.set(col,c)}
+  return c;
+}
+/* Pfeil in 16 Richtungen, Pixel für Pixel gerastert (0 = rechts) */
+function pixArrow(a,col){
+  const st=(Math.round(a/(Math.PI/8))+16)%16,k=st+col;let c=arrC.get(k);
+  if(!c){
+    const q=st*Math.PI/8,cs=Math.cos(q),sn=Math.sin(q),
+      on=(x,y)=>{const dx=x-8,dy=y-8,u=dx*cs+dy*sn,v=Math.abs(dy*cs-dx*sn);return u<=7&&u>=-5&&v<=(7-u)*.55&&(u>=-2||v>=(-2-u)*1.6)};
+    c=mk(17,17,g=>{for(let y=0;y<17;y++)for(let x=0;x<17;x++){const f=on(x,y);if(f||on(x-1,y)||on(x+1,y)||on(x,y-1)||on(x,y+1)){g.fillStyle=f?col:'#0e1528';g.fillRect(x,y,1,1)}}});
+    arrC.set(k,c);
+  }
+  return c;
 }
 /* Zoom um einen Punkt (px,py relativ zur Kartenmitte) */
 function mapZoomAt(f,px=0,py=0){
@@ -1977,7 +1995,20 @@ const mapMid=e=>{const r=mapCv.getBoundingClientRect();return[e.clientX-r.left-r
 mapEl.addEventListener('pointerdown',e=>e.stopPropagation());
 mapEl.addEventListener('click',e=>{e.stopPropagation();const a=e.target.dataset.a;if(a==='x')mapToggle();else if(a==='+')mapZoomAt(1.5);else if(a==='-')mapZoomAt(1/1.5);else if(a==='o')mapX=mapY=0});
 mapCv.addEventListener('pointerdown',e=>{e.preventDefault();mapCv.setPointerCapture(e.pointerId);mapPts.set(e.pointerId,mapMid(e))});
+/* Koordinaten über dem Cursor */
+const mapTip=document.createElement('div');let mapHover=null;
+mapTip.style.cssText='display:none;position:absolute;transform:translate(-50%,-100%);pointer-events:none;white-space:nowrap;padding:3px 7px;font:bold 12px Inselpixel,monospace;color:#fff;background:#0e1528;border:2px solid #5b7bc0';
+mapCv.parentNode.appendChild(mapTip);
+function mapWorld(px,py){const me=mapPos();return{x:me.x+.5+mapX+px/mapZoom,y:me.y+.5+mapY+py/mapZoom}}
+function mapTipUpdate(){
+  if(!mapHover||wpBox.style.display!=='none'){mapTip.style.display='none';return}
+  const [px,py]=mapHover,q=mapWorld(px,py);
+  mapTip.textContent=Math.floor(q.x)+', '+Math.floor(q.y);mapTip.style.display='block';
+  mapTip.style.left=px+mapCv.clientWidth/2+'px';mapTip.style.top=py+mapCv.clientHeight/2-10+'px';
+}
+mapCv.addEventListener('pointerleave',()=>mapHover=null);
 mapCv.addEventListener('pointermove',e=>{
+  if(e.pointerType==='mouse')mapHover=mapMid(e);
   const old=mapPts.get(e.pointerId);if(!old)return;
   const now=mapMid(e),other=[...mapPts].find(([id])=>id!==e.pointerId);
   if(other){ /* zwei Finger: zoomen und schieben */
@@ -2007,7 +2038,8 @@ const wpForm=wpBox.querySelector('form'),wpF=wpForm.elements,wpDel=wpBox.querySe
 function wpOpen(x,y,o=null){
   wpEdit=o;wpF.n.value=o?o.name:'Wegpunkt '+(waypoints.length+1);wpF.x.value=o?o.x:x;wpF.y.value=o?o.y:y;
   wpF.c.value=o?o.color:'#ff4d4d';wpF.s.checked=o?o.show:true;wpDel.style.display=o?'':'none';
-  for(const k in keys)keys[k]=false;mouse.down=false;wpBox.style.display='flex';
+  for(const k in keys)keys[k]=false;mouse.down=false;wpBox.style.display='flex';mapPts.clear();
+  if(!TOUCH){wpF.n.focus();wpF.n.select()}
 }
 const wpClose=()=>{wpBox.style.display='none';document.activeElement.blur()};
 wpForm.addEventListener('submit',e=>{
@@ -2016,10 +2048,12 @@ wpForm.addEventListener('submit',e=>{
   if(wpEdit)Object.assign(wpEdit,v);else waypoints.push(v);wpClose();
 });
 wpBox.addEventListener('click',e=>{e.stopPropagation();const a=e.target.dataset.a;if(a==='del')waypoints.splice(waypoints.indexOf(wpEdit),1);if(a)wpClose()});
-/* Eingaben im Fenster sollen die Figur nicht steuern */
+/* Solange das Fenster offen ist, erreicht keine Taste das Spiel oder die Karte; Esc schließt nur das Fenster */
+addEventListener('keydown',e=>{if(wpBox.style.display==='none')return;e.stopImmediatePropagation();if(e.key==='Escape'){e.preventDefault();wpClose()}},true);
+/* Klicks und Mausrad im Fenster nicht weiterreichen */
 for(const n of ['keydown','pointerdown','wheel'])wpBox.addEventListener(n,e=>{e.stopPropagation();if(e.key==='Escape')wpClose()});
 mapCv.addEventListener('contextmenu',e=>{
-  const[px,py]=mapMid(e),me=mapPos(),x=me.x+.5+mapX+px/mapZoom,y=me.y+.5+mapY+py/mapZoom;
+  const{x,y}=mapWorld(...mapMid(e));
   const hit=waypoints.find(o=>Math.hypot(o.x+.5-x,o.y+.5-y)*mapZoom<14);
   wpOpen(Math.floor(x),Math.floor(y),hit||null);
 });
@@ -2027,14 +2061,17 @@ const wpLayer=document.createElement('div');wpLayer.style.cssText='position:fixe
 document.body.appendChild(wpLayer);
 function wpArrows(){
   const hide=inside||mapOpen||invOpen,me=mapPos();
-  while(wpLayer.children.length<waypoints.length)wpLayer.insertAdjacentHTML('beforeend','<svg width="34" height="34" viewBox="-17 -17 34 34" style="position:absolute;opacity:.6"><path d="M14 0L-10-11L-4 0L-10 11Z" stroke="#0e1528" stroke-width="2"/></svg>');
+  while(wpLayer.children.length<waypoints.length)wpLayer.insertAdjacentHTML('beforeend','<div style="position:absolute;width:34px;height:34px"><canvas width="17" height="17" style="position:static;transform:none;width:34px;height:34px;image-rendering:pixelated;opacity:.85"></canvas><span style="position:absolute;left:50%;bottom:100%;white-space:nowrap;font:bold 11px Inselpixel,monospace;color:#fff;text-shadow:1px 1px 0 #0e1528,-1px -1px 0 #0e1528,1px -1px 0 #0e1528,-1px 1px 0 #0e1528"></span></div>');
   [...wpLayer.children].forEach((el,i)=>{
     const o=waypoints[i],on=!hide&&o&&o.show&&Math.hypot(o.x-me.x,o.y-me.y)>WP_NEAR;
     el.style.display=on?'block':'none';if(!on)return;
     const dx=(o.x+.5)*T-p.x,dy=(o.y+.5)*T-(p.y-8),mx=innerWidth/2,my=innerHeight/2,
-      k=Math.min((mx-26)/Math.abs(dx||1e-6),(my-26)/Math.abs(dy||1e-6));
-    el.style.left=mx+dx*k-17+'px';el.style.top=my+dy*k-17+'px';el.style.transform='rotate('+Math.atan2(dy,dx)+'rad)';
-    el.firstChild.setAttribute('fill',o.color);
+      k=Math.min((mx-26)/Math.abs(dx||1e-6),(my-40)/Math.abs(dy||1e-6)),ax=mx+dx*k;
+    el.style.left=ax-17+'px';el.style.top=my+dy*k-17+'px';
+    const g=el.firstChild.getContext('2d');g.clearRect(0,0,17,17);g.drawImage(pixArrow(Math.atan2(dy,dx),o.color),0,0);
+    const n=el.lastChild;if(n.textContent!==o.name)n.textContent=o.name;
+    const half=n.offsetWidth/2,cx=Math.max(half+4,Math.min(innerWidth-half-4,ax));
+    n.style.transform='translateX('+(cx-ax-half)+'px)';
   });
 }
 

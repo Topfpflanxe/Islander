@@ -67,7 +67,10 @@ body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webki
 #hearts:not(.armored) .sym:nth-child(n+6){display:none}
 .touch #hearts.armored{gap:1px}
 #hearts:not(.moss) .sym:nth-child(n+9){display:none}
-#hearts .sym:nth-child(n+6){order:-1}
+/* Herzen leeren sich von links, Zusatzherzen haengen links dran */
+#hearts{flex-direction:row-reverse}
+#hearts .sym>div{left:auto;right:0;display:flex;justify-content:flex-end}
+#hearts .sym>div>img{flex-shrink:0}
 .touch #hearts.armored .sym,.touch #hearts.armored .sym img{width:min(22px,calc(5vw - 3px));height:min(22px,calc(5vw - 3px))}
 .touch #hearts.armored .sym>div{height:min(22px,calc(5vw - 3px))}
 </style>
@@ -1269,6 +1272,18 @@ function hurtPlayer(m,dmg=1){ /* dmg 1 = halbes Herz */
   for(let i=0;i<12;i++)parts.push({x:p.x,y:p.y,z:8+Math.random()*8,vx:(Math.random()-.5)*60,vy:(Math.random()-.5)*20,vz:20+Math.random()*40,age:.3,c:['#e8344e','#ff9aa8','#ffffff'][i%3]});
   document.getElementById('hearts').animate([{transform:'translate(0,0) scale(1)'},{transform:'translate(-6px,2px) scale(1.25)'},{transform:'translate(6px,-2px) scale(1.2)'},{transform:'translate(-3px,0) scale(1.1)'},{transform:'translate(0,0) scale(1)'}],{duration:380,composite:'add'});
 }
+/* Regeneration: ab 3 Hungerkeulen (hunger>=6) ½ Herz alle 5 s, mit 4 Keulen (hunger>=8) alle 2,5 s, mit 5 Keulen (hunger>=10) ½ Herz pro Sekunde.
+   Erst die normalen Herzen, danach die Rüstungsherzen. */
+let regenT=0;
+function regenStep(dt){
+  const c=slots[23],needArmor=!!c&&armorHp()<maxHp(c);
+  if(health<=0||hunger<6||(health>=10&&!needArmor)){regenT=0;return}
+  regenT+=dt/(hunger>=10?1:hunger>=8?2.5:5);
+  if(regenT<1)return;
+  regenT-=1;
+  if(health<10)health++;else c.hp=armorHp()+1;
+  setHearts();
+}
 function hurtStep(dt){
   hurtT=Math.max(0,hurtT-dt);deadT=Math.max(0,deadT-dt);
   if(health<=0){health=10;if(slots[23])slots[23].hp=maxHp(slots[23]);hunger=Math.max(hunger,10);starveDist=0;setHearts();setBar(foodFills,hunger);mobs.length=0;shots.length=0;mobT=12;deadT=2.5}
@@ -1389,7 +1404,7 @@ function eatStep(dt){
 
 let exitT=0;
 function update(dt){
-  dayStep(dt);if(inside&&isNight())sheeps.length=0;if(inside&&!isNight())mobs.length=0;furnaceStep(dt);eatStep(dt);napStep(dt);hurtStep(dt);
+  dayStep(dt);if(inside&&isNight())sheeps.length=0;if(inside&&!isNight())mobs.length=0;furnaceStep(dt);eatStep(dt);napStep(dt);hurtStep(dt);regenStep(dt);
   let ix=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
   let iy=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
   if(tv.x||tv.y){ix=tv.x;iy=tv.y}

@@ -2060,14 +2060,16 @@ mapCv.addEventListener('contextmenu',e=>{
 const wpLayer=document.createElement('div');wpLayer.style.cssText='position:fixed;inset:0;z-index:5;pointer-events:none;overflow:hidden';
 document.body.appendChild(wpLayer);
 function wpArrows(){
-  const hide=inside||mapOpen||invOpen,me=mapPos();
-  while(wpLayer.children.length<waypoints.length)wpLayer.insertAdjacentHTML('beforeend','<div style="position:absolute;width:34px;height:34px"><canvas width="17" height="17" style="position:static;transform:none;width:34px;height:34px;image-rendering:pixelated;opacity:.85"></canvas><span style="position:absolute;left:50%;bottom:100%;white-space:nowrap;font:bold 11px Inselpixel,monospace;color:#fff;text-shadow:1px 1px 0 #0e1528,-1px -1px 0 #0e1528,1px -1px 0 #0e1528,-1px 1px 0 #0e1528"></span></div>');
+  const hide=!arrowsOn||inside||mapOpen||invOpen,me=mapPos();
+  while(wpLayer.children.length<waypoints.length)wpLayer.insertAdjacentHTML('beforeend','<div style="position:absolute;width:46px;height:46px"><canvas width="17" height="17" style="position:static;transform:none;width:46px;height:46px;image-rendering:pixelated;opacity:.85"></canvas><span style="position:absolute;left:50%;bottom:100%;white-space:nowrap;font:bold 11px Inselpixel,monospace;color:#fff;text-shadow:1px 1px 0 #0e1528,-1px -1px 0 #0e1528,1px -1px 0 #0e1528,-1px 1px 0 #0e1528"></span></div>');
   [...wpLayer.children].forEach((el,i)=>{
-    const o=waypoints[i],on=!hide&&o&&o.show&&Math.hypot(o.x-me.x,o.y-me.y)>WP_NEAR;
+    const o=waypoints[i],vr=cv.getBoundingClientRect(),
+      vx=o?vr.left+((o.x+.5)*T-Math.round(cam.x))*S:0,vy=o?vr.top+((o.y+.5)*T-Math.round(cam.y))*S:0,
+      on=!hide&&o&&o.show&&(vx<0||vy<0||vx>innerWidth||vy>innerHeight);
     el.style.display=on?'block':'none';if(!on)return;
     const dx=(o.x+.5)*T-p.x,dy=(o.y+.5)*T-(p.y-8),mx=innerWidth/2,my=innerHeight/2,
-      k=Math.min((mx-26)/Math.abs(dx||1e-6),(my-40)/Math.abs(dy||1e-6),S),ax=mx+dx*k;
-    el.style.left=ax-17+'px';el.style.top=my+dy*k-17+'px';
+      k=Math.min((mx-32)/Math.abs(dx||1e-6),(my-46)/Math.abs(dy||1e-6)),ax=mx+dx*k;
+    el.style.left=ax-23+'px';el.style.top=my+dy*k-23+'px';
     const g=el.firstChild.getContext('2d');g.clearRect(0,0,17,17);g.drawImage(pixArrow(Math.atan2(dy,dx),o.color),0,0);
     const n=el.lastChild;if(n.textContent!==o.name)n.textContent=o.name;
     const half=n.offsetWidth/2,cx=Math.max(half+4,Math.min(innerWidth-half-4,ax));
@@ -2076,6 +2078,41 @@ function wpArrows(){
 }
 
 let last=performance.now();
+/* ---------- Pfeile (P) und Pause-Menü (Esc) ---------- */
+let arrowsOn=true,paused=false,pausedFor=0,armedReset=false;
+const pauseEl=document.createElement('div');
+pauseEl.style.cssText='display:none;position:fixed;inset:0;z-index:70;align-items:center;justify-content:center;background:rgba(8,12,24,.65);font:bold 14px Inselpixel,monospace;color:#fff';
+const pBt='min-height:44px;padding:0 12px;font:inherit;color:#fff;background:#1a2540;border:3px solid #5b7bc0;border-radius:8px;cursor:pointer';
+pauseEl.innerHTML=`<div style="width:min(290px,92vw);padding:16px;background:#2b3a5e;border:4px solid #0e1528;border-radius:12px;display:flex;flex-direction:column;gap:10px">
+<b style="color:#ffe14a;text-align:center;font-size:18px">Spiel pausiert</b>
+<button data-a="go" style="${pBt};background:#3f7a4a">Fortsetzen</button>
+<button data-a="arrows" style="${pBt}"></button>
+<div style="display:flex;gap:8px;align-items:center"><span style="flex:1">Zoom</span><button data-a="out" style="${pBt}">−</button><button data-a="in" style="${pBt}">+</button></div>
+<button data-a="full" style="${pBt}">Vollbild an/aus</button>
+<button data-a="reset" style="${pBt};background:#8a3540"></button></div>`;
+document.body.appendChild(pauseEl);
+const pQ=a=>pauseEl.querySelector('[data-a='+a+']');
+function pauseSync(){pQ('arrows').textContent='Pfeile: '+(arrowsOn?'an':'aus')+' (P)';pQ('reset').textContent=armedReset?'Wirklich? Alles geht verloren':'Spiel zurücksetzen'}
+function setPause(v){
+  paused=v;armedReset=false;pauseEl.style.display=v?'flex':'none';
+  for(const k in keys)keys[k]=false;mouse.down=false;eat.on=false;pauseSync();document.activeElement.blur();
+}
+pauseEl.addEventListener('click',e=>{
+  e.stopPropagation();const a=e.target.dataset.a;if(!a)return;
+  if(a==='reset'){if(armedReset){location.reload();return}armedReset=true;pauseSync();return}
+  armedReset=false;
+  if(a==='go')return setPause(false);
+  if(a==='arrows')arrowsOn=!arrowsOn;
+  if(a==='in'||a==='out'){setZoom(zoom+(a==='in'?1:-1));render(gt)}
+  if(a==='full'){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.()}
+  pauseSync();wpArrows();
+});
+for(const n of ['pointerdown','pointerup','wheel','contextmenu'])pauseEl.addEventListener(n,e=>{e.stopPropagation();if(n==='contextmenu')e.preventDefault()});
+addEventListener('keydown',e=>{
+  if(e.code==='KeyP'&&!e.repeat){arrowsOn=!arrowsOn;pauseSync();wpArrows()}
+  if(paused){e.stopImmediatePropagation();if(e.code==='Escape'&&!e.repeat)setPause(false);return}
+  if(e.code==='Escape'&&!e.repeat&&!invOpen&&!mapOpen){e.stopImmediatePropagation();setPause(true)}
+},true);
 spawn();sheepTopUp(true);sheepPeek();
 /* Koordinaten des Tiles, auf dem die Figur steht (im Zelt: Position des Zelts) */
 let coordsText='';
@@ -2084,8 +2121,9 @@ function showCoords(){
   if(s!==coordsText){coordsText=s;coordsEl.textContent=s}
 }
 function loop(now){
-  const dt=Math.min(.05,(now-last)/1000);last=now;
-  gt=now/1000;update(dt);render(gt);hurtFx();showCoords();mapStep();wpArrows();
+  const last0=last,dt=Math.min(.05,(now-last)/1000);last=now;
+  if(paused){pausedFor+=(now-last0)/1000;requestAnimationFrame(loop);return}
+  gt=now/1000-pausedFor;update(dt);render(gt);hurtFx();showCoords();mapStep();wpArrows();
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

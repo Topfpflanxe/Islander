@@ -324,7 +324,7 @@ const holdingPick=()=>{const h=slots[sel];return !!h&&(h.id==='pickaxe'||h.id===
 const holdingSword=()=>{const h=slots[sel];return !!h&&(h.id==='sword'||h.id==='stonesword')};
 const swordMul=()=>{const h=slots[sel];return h&&h.id==='stonesword'?1.5625:h&&h.id==='sword'?1.25:1}; /* Holz +25%, Stein nochmal +25% */
 const holdingAxe=()=>{const h=slots[sel];return !!h&&(h.id==='axe'||h.id==='stoneaxe')};
-/* Haltbarkeit: Spitzhacke = Steine, Axt = Bäume (Busch zählt halb), Schwert = Schläge (Holz 15 Tiere x 4, Stein 30 Tiere x 3) */
+/* Haltbarkeit: JEDE Nutzung eines Werkzeugs zählt, egal welches Werkzeug an welchem Ziel (Baum 1, Busch/Gras/Zaun/Brücke 0.5, Stein/Bank 1, Schlag 1). Richtwerte: Spitzhacke = Steine, Axt = Bäume, Schwert = Schläge (Holz 15 Tiere x 4, Stein 30 Tiere x 3) */
 const DUR={pickaxe:20,stonepick:40,axe:20,stoneaxe:40,sword:60,stonesword:90};
 const durOf=it=>it.d===undefined?DUR[it.id]:it.d;
 const wearStage=it=>{if(!it||!DUR[it.id]||it.d===undefined)return 0;const f=it.d/DUR[it.id];return f<=.25?2:f<=.5?1:0};
@@ -352,7 +352,8 @@ function spawn(){
 function newWorld(){mapReset();seed=(Math.random()*1e9)|0;rawC.clear();landC.clear();tileC.clear();mobs.length=0;felled.clear();items.length=0;placed.clear();roomP.clear();bridges.clear();parts.length=0;falling.length=0;state.tq=null;inside=null;curt=null;lift=null;cave=null;caveReset();spawn();animals.length=0;sheepTopUp(true);sheepPeek();saveGame()}
 
 /* kleine Fackeln (normal und blau) blockieren nicht */
-const blocks=(m,k)=>{const f=m.get(k);return !!f&&!isHandTorch(f.id)};
+let gateAuto=true;try{gateAuto=localStorage.getItem('inselspiel-gate-auto')!=='0'}catch(e){} /* Esc-Menü: Tore automatisch oder per Rechtsklick */
+const blocks=(m,k)=>{const f=m.get(k);return !!f&&!isHandTorch(f.id)&&!(f.id==='gate'&&f.open)};
 function collide(px_,py_){
   const l=px_-4,r=px_+4,t=py_-3,b=py_;
   const tx0=Math.floor(l/T),tx1=Math.floor(r/T),ty0=Math.floor(t/T),ty1=Math.floor(b/T);
@@ -395,7 +396,7 @@ function fell(t){
   leaves(bx,by-sprOf(q).height*.6,10,leafC(q));
   const n=q.tree===6?1:2,a0=Math.random()*Math.PI*2; /* Busch: 1 Holz, Baum: 2 */
   for(let i=0;i<n;i++)dropItem('wood',bx,by,a0+i*(Math.PI+(Math.random()-.5)*1.2),11+Math.random()*6);
-  if(holdingAxe())wearTool(q.tree===6?.5:1,bx,by-6); /* Busch halbe Haltbarkeit, Baum eine */
+  wearTool(q.tree===6?.5:1,bx,by-6); /* Busch halbe Haltbarkeit, Baum eine */
 }
 /* Kleiner Stein: mit Spitzhacke mehrere Schläge, droppt 1 Stein */
 function mine(t){
@@ -405,7 +406,7 @@ function mine(t){
   for(;;){gx=bx+Math.cos(a)*r;gy=by+Math.sin(a)*r*.6;if(r<=5||landOnly(Math.floor(gx/T),Math.floor(gy/T)))break;r-=3}
   items.push({id:'stone',x:bx,y:by,z:8,vz:58,vx:(gx-bx)/.56,vy:(gy-by)/.56,fly:true,b:0});
   if(Math.random()<.1)items.push({id:'coal',x:bx,y:by,z:8,vz:70,vx:landOnly(Math.floor((2*bx-gx)/T),Math.floor(by/T))?(bx-gx)/.8:0,vy:0,fly:true,b:0});
-  if(holdingPick())wearTool(1,bx,by-6);
+  wearTool(1,bx,by-6);
 }
 /* Tüftelbank: Linksklick halten (2 Sekunden) baut sie ab und gibt sie zurück */
 const BENCH_NEED=2,BRIDGE_NEED=1;
@@ -414,6 +415,7 @@ function hitBench(t){const b=t.b;b.hitAt=gt;p.swing=1;leaves(t.x*T+8,t.y*T+T-8,4
 function breakBench(t){
   const b=t.b,bx=t.x*T+8,by=t.y*T+T-3;
   if(inside&&!canTake(b.id))return;
+  wearTool(b.id==='bridge'||b.id==='fence'||b.id==='gate'?.5:1,bx,by-8);
   leaves(bx,by-8,12,['#c8964f','#e6bd7a']);
   if(b.id==='bed'){for(let dy=0;dy<3;dy++)for(let dx=0;dx<2;dx++)roomP.delete(key(b.x+dx,b.y+dy))}
   else (b.id==='bridge'?bridges:inside?roomP:placed).delete(key(t.x,t.y));state.tq=null;
@@ -425,7 +427,7 @@ function breakBench(t){
   }
 }
 /* Gras & Blumen: ein Schlag, kein Drop */
-function pick(t){const q=t.q;leaves(t.x*T+8+q.sx,t.y*T+T+q.sy-4,6,leafC(q));q.tree=0;felled.add(key(t.x,t.y));state.tq=null}
+function pick(t){const q=t.q;leaves(t.x*T+8+q.sx,t.y*T+T+q.sy-4,6,leafC(q));q.tree=0;felled.add(key(t.x,t.y));state.tq=null;wearTool(.5,t.x*T+8+q.sx,t.y*T+T+q.sy-6)}
 /* Holz & Steine im 1er-Radius (1 Kachel) automatisch einsammeln: erst anziehen, dann ins Inventar */
 function pickupStep(dt){
   for(let i=items.length-1;i>=0;i--){
@@ -437,7 +439,7 @@ function pickupStep(dt){
   }
 }
 function chopStep(dt){
-  fxStep(dt);
+  fxStep(dt);gateStep();
   p.swing=Math.max(0,p.swing-dt*3.5);
   let tgt=null,bt=null;
   if(mouse.in&&!invOpen){
@@ -453,7 +455,7 @@ function chopStep(dt){
     p.chop={dx:ex/l,dy:ey/l};
     if(!p.moving){if(Math.abs(ex)>=Math.abs(ey)){p.fx=Math.sign(ex);p.up=false}else{p.fx=0;p.up=ey<0}}
     b.dmg=(b.dmg||0)+dt;state.hitT+=dt;
-    if(b.dmg>=(b.id==='bridge'?BRIDGE_NEED:b.id==='fence'?.7:BENCH_NEED))breakBench(bt);
+    if(b.dmg>=(b.id==='bridge'?BRIDGE_NEED:(b.id==='fence'||b.id==='gate')?.7:BENCH_NEED))breakBench(bt);
     else if(state.hitT>=.5){state.hitT-=.5;hitBench(bt)}
   }else if(tgt&&mouse.down){
     const q=tgt.q;
@@ -520,7 +522,7 @@ function drawItem(it,cx,cy,t){
     }
     ctx.drawImage(ICONC[it.id],x-5,y-8-zz);return;
   }
-  if(it.id==='coal'||isTorch(it.id)||it.id==='bench'||it.id==='bridge'||it.id==='fence'||it.id==='tent'||it.id==='mine'||it.id==='wool'||it.id==='mutton'||it.id==='pork'||it.id==='beef'||it.id==='leather'||it.id==='furnace'||it.id[0]==='c'&&COOK[it.id.slice(1)]===it.id){const im=ICONC[it.id];ctx.drawImage(im,x-5,y-8-zz);return}
+  if(it.id==='coal'||isTorch(it.id)||it.id==='bench'||it.id==='bridge'||it.id==='fence'||it.id==='gate'||it.id==='tent'||it.id==='mine'||it.id==='wool'||it.id==='mutton'||it.id==='pork'||it.id==='beef'||it.id==='leather'||it.id==='furnace'||it.id[0]==='c'&&COOK[it.id.slice(1)]===it.id){const im=ICONC[it.id];ctx.drawImage(im,x-5,y-8-zz);return}
   ctx.fillStyle='#7a4a24';ctx.fillRect(x-4,y-4-zz,8,4);
   ctx.fillStyle='#e8b46a';ctx.fillRect(x-3,y-3-zz,6,2);
   ctx.fillStyle='#f6d08a';ctx.fillRect(x-3,y-3-zz,6,1);
@@ -541,7 +543,7 @@ const coordsEl=document.createElement('div');coordsEl.id='coords';
 invEl.append(tInv,hrow,coordsEl,grid,armor,sep,document.getElementById('craft'));
 for(let i=0;i<NSL;i++){const d=document.createElement('div');d.className='slot';d.dataset.i=i;(i<5?hrow:grid).appendChild(d);slotEls.push(d)}
 let sel=0,invOpen=false,drag=null,station='hand',creative=false;
-const ITEMS={mosshelm:{name:'Moosplattenpanzer',max:1},mossarmor:{name:'Weiterentwickelter Moosplattenpanzer',max:1},cap:{name:'Lederkappe',max:1},wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},axe:{name:'Holzaxt',max:1},stonepick:{name:'Steinspitzhacke',max:1},stoneaxe:{name:'Steinaxt',max:1},sword:{name:'Holzschwert',max:1},stonesword:{name:'Steinschwert',max:1},stone:{name:'Stein'},coal:{name:'Kohle'},torch:{name:'Fackel',place:true},standtorch:{name:'Standfackel',place:true},bluetorch:{name:'Blaue Fackel',place:true},bluestandtorch:{name:'Blaue Standfackel',place:true},bridge:{name:'Brücke',place:true},fence:{name:'Zaun',place:true},wool:{name:'Wolle'},tent:{name:'Zelt',place:true},mine:{name:'Mineneingang',place:true},mutton:{name:'Rohes Hammelfleisch'},pork:{name:'Rohes Schweinefleisch'},beef:{name:'Rohes Rindfleisch'},leather:{name:'Leder'},furnace:{name:'Ofen',place:true},bed:{name:'Bett',place:true},cmutton:{name:'Gebratenes Hammelfleisch'},cpork:{name:'Gebratenes Schweinefleisch'},cbeef:{name:'Gebratenes Rindfleisch'},mossplate:{name:'Moospanzerplatte'},amberheart:{name:'Harzherz'},glowslime:{name:'Leuchtschleim'}};
+const ITEMS={mosshelm:{name:'Moosplattenpanzer',max:1},mossarmor:{name:'Weiterentwickelter Moosplattenpanzer',max:1},cap:{name:'Lederkappe',max:1},minecap:{name:'Minenkappe',max:1},minecapx:{name:'Kaputte Minenkappe',max:1},wood:{name:'Holz'},planks:{name:'Bretter'},stick:{name:'Stöcke'},bench:{name:'Tüftelbank',place:true},pickaxe:{name:'Holzspitzhacke',max:1},axe:{name:'Holzaxt',max:1},stonepick:{name:'Steinspitzhacke',max:1},stoneaxe:{name:'Steinaxt',max:1},sword:{name:'Holzschwert',max:1},stonesword:{name:'Steinschwert',max:1},stone:{name:'Stein'},coal:{name:'Kohle'},torch:{name:'Fackel',place:true},standtorch:{name:'Standfackel',place:true},bluetorch:{name:'Blaue Fackel',place:true},bluestandtorch:{name:'Blaue Standfackel',place:true},bridge:{name:'Brücke',place:true},fence:{name:'Zaun',place:true},gate:{name:'Zauntor',place:true},wool:{name:'Wolle'},tent:{name:'Zelt',place:true},mine:{name:'Mineneingang',place:true},mutton:{name:'Rohes Hammelfleisch'},pork:{name:'Rohes Schweinefleisch'},beef:{name:'Rohes Rindfleisch'},leather:{name:'Leder'},furnace:{name:'Ofen',place:true},bed:{name:'Bett',place:true},cmutton:{name:'Gebratenes Hammelfleisch'},cpork:{name:'Gebratenes Schweinefleisch'},cbeef:{name:'Gebratenes Rindfleisch'},mossplate:{name:'Moospanzerplatte'},amberheart:{name:'Harzherz'},glowslime:{name:'Leuchtschleim'}};
 const COOK={mutton:'cmutton',pork:'cpork',beef:'cbeef'},COOK_TIME=10;
 let curF=null;
 const maxOf=id=>ITEMS[id].max||MAXSTACK;
@@ -676,6 +678,7 @@ function breakTool(it){
   if(r)shatterDom(r,src,mat);
 }
 icon('bridge',g=>{px(g,'#6b4423',0,2,10,1);px(g,'#6b4423',0,5,10,1);for(const x of [1,4,7]){px(g,'#d9a964',x,1,2,6);px(g,'#f0c985',x,1,2,1);px(g,'#a8743a',x,6,2,1)}});
+icon('gate',g=>{px(g,'#3b2410',0,1,2,9);px(g,'#3b2410',8,1,2,9);px(g,'#c8964f',0,2,1,7);px(g,'#c8964f',8,2,1,7);px(g,'#f0c985',0,1,1,1);px(g,'#f0c985',8,1,1,1);for(const yy of [2,6]){px(g,'#f0c985',2,yy,6,1);px(g,'#c8964f',2,yy+1,6,1);px(g,'#6b4423',2,yy+2,6,1)}for(let i=0;i<5;i++)px(g,'#8a5f2e',2+i,8-i,1,1);px(g,'#aab2cf',7,5,2,2)},10,10);
 icon('fence',g=>{px(g,'#3b2410',0,1,3,9);px(g,'#3b2410',7,1,3,9);px(g,'#c8964f',1,2,1,7);px(g,'#8a5f2e',2,2,1,7);px(g,'#c8964f',8,2,1,7);px(g,'#8a5f2e',9,2,1,7);px(g,'#f0c985',1,1,1,1);px(g,'#f0c985',8,1,1,1);px(g,'#6b4423',0,4,10,3);px(g,'#f0c985',0,4,10,1);px(g,'#c8964f',0,5,10,1);px(g,'#6b4423',0,8,10,1);px(g,'#f0c985',3,8,4,1);px(g,'#c8964f',3,9,4,1);px(g,'#3b2410',3,7,4,1)},10,10);
 icon('wool',g=>{px(g,'#d6d0be',1,2,8,5);px(g,'#f6f3ea',2,1,6,5);px(g,'#ffffff',3,1,3,2);px(g,'#ffffff',6,3,2,1);px(g,'#d6d0be',3,5,3,1)});
 /* Monster-Beute */
@@ -688,6 +691,10 @@ icon('beef',g=>{px(g,'#5a1a22',1,2,7,5);px(g,'#a8353d',2,2,6,4);px(g,'#c94c52',2
 icon('mossarmor',g=>{px(g,'#3fae45',2,0,4,2);px(g,'#7a4a2a',3,2,1,2);px(g,'#ff8fc0',7,2,2,1);px(g,'#dcf58a',0,3,10,1);px(g,'#69d036',0,4,10,3);px(g,'#3d9a22',2,5,2,1);px(g,'#cf5a3e',0,7,10,1);px(g,'#a8402f',1,8,8,1)});
 icon('mosshelm',g=>{px(g,'#3fae45',2,0,4,2);px(g,'#7a4a2a',3,2,1,2);px(g,'#ff8fc0',7,2,2,1);px(g,'#dcf58a',1,3,8,1);px(g,'#69d036',0,4,10,3);px(g,'#3d9a22',2,5,2,1);px(g,'#cf5a3e',0,7,10,1)});
 icon('cap',g=>{px(g,'#3b2410',2,0,6,1);px(g,'#8b5a3c',1,1,8,4);px(g,'#a8744c',2,1,6,1);px(g,'#3b2410',0,5,10,1);px(g,'#5a3a22',0,6,2,2);px(g,'#5a3a22',8,6,2,2)});
+/* Minenkappe: Lederkappe mit Fackel vorne drauf (kaputt = Fackel verkohlt, keine Flamme) */
+const minerCapBase=g=>{px(g,'#3b2410',2,4,6,1);px(g,'#8b5a3c',1,5,8,4);px(g,'#a8744c',2,5,6,1);px(g,'#3b2410',0,9,10,1);px(g,'#5a3a22',0,10,2,2);px(g,'#5a3a22',8,10,2,2)};
+icon('minecap',g=>{minerCapBase(g);px(g,'#8a5f2e',4,4,2,5);px(g,'#c8964f',4,4,1,5);px(g,'#3a3038',3,7,4,1);flame(g,3,0)},10,12);
+icon('minecapx',g=>{minerCapBase(g);px(g,'#8a5f2e',4,5,2,4);px(g,'#c8964f',4,5,1,4);px(g,'#3a3038',3,7,4,1);px(g,'#23232b',4,3,2,2);px(g,'#4a4a56',4,3,1,1);px(g,'#8a8a99',5,1,1,1)},10,12);
 icon('leather',g=>{px(g,'#5a3a22',1,1,8,6);px(g,'#8b5a3c',2,2,6,4);px(g,'#a8744c',2,2,4,1);px(g,'#6b4428',6,4,2,2)});
 icon('bed',g=>{px(g,'#5b3a1c',0,0,2,8);px(g,'#7a4a24',8,3,2,5);px(g,'#a8743a',1,5,8,2);px(g,'#ffffff',2,3,3,2);px(g,'#c8493c',5,3,4,2);px(g,'#ff8a7a',5,3,4,1)});
 icon('tent',g=>{px(g,'#e8493c',4,0,2,1);px(g,'#c8493c',3,1,4,1);px(g,'#f6f3ea',2,2,6,1);px(g,'#c8493c',1,3,8,1);for(let y=4;y<8;y++)px(g,'#e9e2cc',0,y,10,1);px(g,'#2a1f1a',4,5,2,3)});
@@ -889,7 +896,7 @@ function drawFlame(x,y,k,f,blue){
 /* Zaun: Pfahl auf der Kachel, Latten verbinden sich automatisch mit Zaun-Nachbarn (L=1, R=2, O=4, U=8) */
 /* Zaun neben Zelt / Mineneingang: mit Zaun in der Hand anklicken -> verbindet sich mit dem Gebäude (link), nochmal klicken -> wieder Urform */
 function bldMask(x,y){const g=(a,b)=>{const o=placed.get(key(a,b));return o&&(o.id==='tent'||o.id==='mine')?1:0};return g(x-1,y)|g(x+1,y)<<1|g(x,y-1)<<2|g(x,y+1)<<3}
-function fenceMask(x,y){const f=(a,b)=>{const o=placed.get(key(a,b));return o&&o.id==='fence'?1:0};let m=f(x-1,y)|f(x+1,y)<<1|f(x,y-1)<<2|f(x,y+1)<<3;const me=placed.get(key(x,y));if(me&&me.id==='fence'&&me.link)m|=bldMask(x,y);return m}
+function fenceMask(x,y){const f=(a,b)=>{const o=placed.get(key(a,b));return o&&(o.id==='fence'||o.id==='gate')?1:0};let m=f(x-1,y)|f(x+1,y)<<1|f(x,y-1)<<2|f(x,y+1)<<3;const me=placed.get(key(x,y));if(me&&me.id==='fence'&&me.link)m|=bldMask(x,y);return m}
 const FSIL=[];
 function fenceSil(m){return FSIL[m]||(FSIL[m]=mk(16,16,g=>{px(g,'#000',6,1,4,15);px(g,'#000',7,0,2,1);for(const h of [4,9]){if(m&1)px(g,'#000',0,h,8,3);if(m&2)px(g,'#000',8,h,8,3)}}))}
 function drawFence(b,cx,cy,t){
@@ -912,7 +919,45 @@ function drawFence(b,cx,cy,t){
   R('#3fae45',x+3,y-1,2,2);R('#86e060',x+3,y-2,1,1);R('#2f8a22',x+11,y,2,1);R('#3fae45',x+11,y-1,1,1);
   if(hs%5===0){const c=FC[hs%6];R('#2f9a22',x+3,y-4,1,3);R(c,x+2,y-6,3,1);R(c,x+3,y-7,1,3);R('#ffd23a',x+3,y-6,1,1)}
 }
-const drawerOf=id=>id==='furnace'?drawFurnace:id==='fence'?drawFence:isTorch(id)?drawTorch:drawBench;
+/* Zauntor: zu = Latten + Querstrebe zwischen zwei Pfosten, offen = Torflügel aufgeschwungen (freie Lücke) */
+function drawGate(b,cx,cy,t){
+  const age=t-(b.hitAt||-9),m=fenceMask(b.x,b.y),sh=age<.18?Math.round(Math.sin(age*70)*1.2):0;
+  const x=b.x*T-cx+sh,y=b.y*T-cy+T-2,R=(c,a,bb,w,h)=>{ctx.fillStyle=c;ctx.fillRect(a,bb,w,h)};
+  const vert=!(m&3)&&!!(m&12),open=!!b.open,post=a=>{R('#3b2410',a-1,y-16,4,17);R('#c8964f',a,y-15,2,15);R('#f0c985',a,y-15,1,15);R('#8a5f2e',a+1,y-15,1,15);R('#f6d08a',a,y-15,1,1)};
+  R('rgba(0,50,0,.28)',x+1,y-1,14,3);
+  if(!vert){
+    post(x+2);post(x+13);
+    if(open){
+      R('#3b2410',x+4,y-14,3,11);R('#c8964f',x+5,y-13,1,9);R('#f0c985',x+5,y-13,1,9);R('#6b4423',x+4,y-11,3,1);R('#6b4423',x+4,y-6,3,1);
+    }else{
+      for(const ty of [y-12,y-7]){R('#6b4423',x+4,ty+2,9,1);R('#c8964f',x+4,ty+1,9,1);R('#f0c985',x+4,ty,9,1)}
+      for(let i=0;i<8;i++)R('#8a5f2e',x+4+i,y-4-i,1,1);
+      R('#aab2cf',x+11,y-10,2,2);R('#6a7190',x+11,y-9,2,1);
+    }
+  }else{
+    R('#3b2410',x+5,y-18,6,3);R('#c8964f',x+6,y-18,4,2);R('#3b2410',x+5,y-3,6,3);R('#c8964f',x+6,y-2,4,2);
+    if(open){R('#6b4423',x+1,y-8,6,1);R('#c8964f',x+1,y-9,6,1);R('#f0c985',x+1,y-10,6,1)}
+    else{R('#3b2410',x+6,y-15,4,12);R('#c8964f',x+7,y-15,2,12);R('#f0c985',x+7,y-15,1,12);R('#6b4423',x+6,y-11,4,1);R('#6b4423',x+6,y-7,4,1);R('#aab2cf',x+7,y-9,2,2)}
+  }
+}
+/* Tore: automatisch (Esc-Menü) öffnen sie in der Nähe der Figur und schließen wieder, sonst per Rechtsklick */
+function gateStep(){
+  if(!gateAuto||inside||cave)return;
+  for(const b of placed.values()){
+    if(b.id!=='gate')continue;
+    const dx=(b.x+.5)*T-p.x;if(dx>48||dx<-48)continue;
+    const d=Math.hypot(dx,(b.y+.5)*T-(p.y-4));
+    if(!b.open&&d<24)b.open=true;
+    else if(b.open&&d>32&&!playerOn(b.x,b.y))b.open=false;
+  }
+}
+function gateClick(b){
+  if(gateAuto){mineNotice('Tore öffnen automatisch (Esc-Menü)');return}
+  if(!inRange(b.x,b.y,PLACE_MUL)){mineNotice('Geh näher ran …');return}
+  if(b.open&&playerOn(b.x,b.y)){mineNotice('Du stehst im Tor');return}
+  b.open=!b.open;
+}
+const drawerOf=id=>id==='furnace'?drawFurnace:id==='fence'?drawFence:id==='gate'?drawGate:isTorch(id)?drawTorch:drawBench;
 function drawBench(b,cx,cy,t){
   const bage=t-(b.hitAt||-9);
   const x=b.x*T-cx+(bage<.18?Math.round(Math.sin(bage*70)*1.2):0),y=b.y*T+T-cy;
@@ -929,11 +974,13 @@ function slotHTML(i,it){const w=wearStage(it);return(i<5?'<span>'+(i+1)+'</span>
 /* Lederkappe: 3 Zusatzherzen (6 halbe) liegen auf der Kappe selbst (hp), getrennt von den normalen Herzen */
 const CAP_HP=6;let worn=null;
 const isMoss=id=>id==='mosshelm'||id==='mossarmor';
-const maxHp=c=>isMoss(c.id)?10:CAP_HP;
-const armorHp=()=>slots[23]?(slots[23].hp===undefined?maxHp(slots[23]):slots[23].hp):0;
+const isMinerCap=id=>id==='minecap'||id==='minecapx'; /* Minenkappe: kein Schutz, nur Licht */
+const capLit=()=>!!slots[23]&&slots[23].id==='minecap'; /* Fackel auf dem Kopf brennt */
+const maxHp=c=>isMinerCap(c.id)?0:isMoss(c.id)?10:CAP_HP;
+const armorHp=()=>slots[23]&&!isMinerCap(slots[23].id)?(slots[23].hp===undefined?maxHp(slots[23]):slots[23].hp):0;
 let leatherImg,mossImg;
 function setHearts(){
-  document.getElementById('hearts').classList.toggle('armored',!!slots[23]);
+  document.getElementById('hearts').classList.toggle('armored',!!slots[23]&&!isMinerCap(slots[23].id));
   const moss=!!slots[23]&&isMoss(slots[23].id);
   document.getElementById('hearts').classList.toggle('moss',moss);
   leatherImg=leatherImg||pixIcon(HEART_MAP,{o:'#3a2010',r:'#8b5a3c',h:'#c08a5c'},false);
@@ -986,7 +1033,7 @@ function setInv(open,st,f){
 function toggleInv(){setInv(!invOpen)}
 /* Ofen-Filter: 20 = Gargut (oben), 21 = Brennstoff (unten), 22 = Ausgabe (nur rausnehmen) */
 const FUELS={wood:true,planks:true};
-const accepts=(i,id)=>i<NSL||(i===23&&(id==='cap'||isMoss(id)))||(!!curF&&(i===20?!!COOK[id]:i===21?!!FUELS[id]:false));
+const accepts=(i,id)=>i<NSL||(i===23&&(id==='cap'||isMoss(id)||isMinerCap(id)))||(!!curF&&(i===20?!!COOK[id]:i===21?!!FUELS[id]:false));
 function moveInto(it,a,b){
   for(let j=a;j<b&&it.n>0;j++){const s=slots[j];if(s&&s.id===it.id&&s.n<maxOf(it.id)){const m=Math.min(maxOf(it.id)-s.n,it.n);s.n+=m;it.n-=m}}
   for(let j=a;j<b&&it.n>0;j++){if(!slots[j]){slots[j]={...it};it.n=0}}
@@ -995,7 +1042,7 @@ function moveInto(it,a,b){
 function shiftMove(i){
   const it=slots[i];if(!it)return;
   if(i>=NSL)moveInto(it,0,NSL);
-  else if((it.id==='cap'||isMoss(it.id))&&(!slots[23]||isMoss(it.id))){slots[i]=slots[23]||null;slots[23]=it;renderInv();return}
+  else if((it.id==='cap'||isMoss(it.id)||isMinerCap(it.id))&&(!slots[23]||isMoss(it.id)||isMinerCap(it.id))){slots[i]=slots[23]||null;slots[23]=it;renderInv();return}
   else{
     const n=it.n,f=accepts(20,it.id)?20:accepts(21,it.id)?21:-1;
     if(f>=0)moveInto(it,f,f+1);
@@ -1030,6 +1077,8 @@ const RECIPES=[
   {st:'bench',out:{id:'stonesword',n:1},in:[{id:'stick',n:1},{id:'stone',n:4}]},
   {st:'bench',out:{id:'mosshelm',n:1},in:[{id:'mossplate',n:30},{id:'cap',n:1}]},
   {st:'bench',out:{id:'cap',n:1},in:[{id:'leather',n:15}]},
+  {st:'bench',out:{id:'minecap',n:1},in:[{id:'cap',n:1},{id:'torch',n:1}]},
+  {st:'bench',out:{id:'minecap',n:1},in:[{id:'minecapx',n:1},{id:'torch',n:1}],fix:true},
   {st:'bench',out:{id:'torch',n:2},in:[{id:'stick',n:1},{id:'coal',n:1}]},
   {st:'bench',out:{id:'standtorch',n:1},in:[{id:'torch',n:1},{id:'stick',n:4},{id:'wood',n:1}]},
   {st:'bench',out:{id:'bluetorch',n:2},in:[{id:'stick',n:1},{id:'wool',n:1},{id:'glowslime',n:1}]},
@@ -1037,13 +1086,14 @@ const RECIPES=[
   {st:'bench',out:{id:'furnace',n:1},in:[{id:'stone',n:10}]},
   {st:'bench',out:{id:'bridge',n:1},in:[{id:'planks',n:6}]},
   {st:'bench',out:{id:'fence',n:1},in:[{id:'planks',n:2},{id:'stick',n:2}]},
+  {st:'bench',out:{id:'gate',n:1},in:[{id:'planks',n:2},{id:'stick',n:3}]},
   {st:'bench',out:{id:'bed',n:1},in:[{id:'wool',n:6},{id:'planks',n:6}]},
   {st:'bench',out:{id:'tent',n:1},in:[{id:'wool',n:6},{id:'stick',n:12},{id:'planks',n:4}]},
   {st:'bench',out:{id:'mine',n:1},in:[{id:'planks',n:20},{id:'stick',n:20},{id:'wood',n:10},{id:'torch',n:2}]}
 ];
 const craftEl=document.getElementById('craft');
 function countItem(id){let n=0;for(const s of slots)if(s&&s.id===id)n+=s.n;return n}
-function removeItem(id,n){for(let i=NSL-1;i>=0&&n>0;i--){const s=slots[i];if(s&&s.id===id){const m=Math.min(s.n,n);s.n-=m;n-=m;if(s.n<=0)slots[i]=null}}}
+function removeItem(id,n){for(let i=NSL-1;i>=0&&n>0;i--){const s=slots[i];if(s&&s.id===id){const m=Math.min(s.n,n);s.n-=m;n-=m;if(s.n<=0)slots[i]=null}}if(n>0&&slots[23]&&slots[23].id===id){slots[23]=null;n--}}
 const hasAll=r=>r.in.every(x=>countItem(x.id)>=x.n);
 function renderCraft(){
   craftEl.style.display=invOpen?'block':'none';sep.style.display=invOpen?'block':'none';if(!invOpen)return;
@@ -1065,10 +1115,13 @@ function renderCraft(){
 }
 function craft(r){
   if(!hasAll(r))return;
+  if(r.fix&&slots[23]&&slots[23].id==='minecapx'){ /* kaputte Kappe auf dem Kopf: Fackel dazu, sofort wieder an */
+    removeItem('torch',1);slots[23]={id:'minecap',n:1};renderInv();return;
+  }
   const snap=JSON.stringify(slots);
   for(const x of r.in)removeItem(x.id,x.n);
   if(!addItem(r.out.id,r.out.n)){
-    const a=JSON.parse(snap);for(let i=0;i<NSL;i++)slots[i]=a[i];renderInv();
+    const a=JSON.parse(snap);for(let i=0;i<NSL;i++)slots[i]=a[i];slots[23]=a[23]||null;renderInv();
     const m=document.getElementById('cmsg');if(m){}
     return;
   }
@@ -1141,7 +1194,7 @@ addEventListener('pointerdown',e=>{
     else mineNotice('Kein Gebäude neben dem Zaun');
     return}}
   if(e.button===0){const it=slots[sel];if(it&&holdingPlaceable()&&canPlace(h.x,h.y))placeAt(h.x,h.y)}
-  else if(e.button===2){const b=placed.get(key(h.x,h.y));if(b&&b.id==='bench'&&nearBench(b))setInv(true,'bench');else if(b&&b.id==='furnace'&&nearBench(b))setInv(true,'furnace',b);else if(slots[sel]&&slots[sel]&&isHandTorch(slots[sel].id))lit=!lit;else{const it=slots[sel];if(it&&FOODV[it.id]){if(hunger<10){eat.on=true;eat.t=0;eat.id=it.id}}}}
+  else if(e.button===2){const b=placed.get(key(h.x,h.y));if(b&&b.id==='gate')gateClick(b);else if(b&&b.id==='bench'&&nearBench(b))setInv(true,'bench');else if(b&&b.id==='furnace'&&nearBench(b))setInv(true,'furnace',b);else if(slots[sel]&&slots[sel]&&isHandTorch(slots[sel].id))lit=!lit;else{const it=slots[sel];if(it&&FOODV[it.id]){if(hunger<10){eat.on=true;eat.t=0;eat.id=it.id}}}}
 });
 invEl.addEventListener('pointerdown',e=>{
   e.stopPropagation();
@@ -1258,7 +1311,7 @@ addEventListener('pointerdown',e=>{
     if((placed.get(hk)||bridges.get(hk)||choppable(tile(h.x,h.y)))&&inRange(h.x,h.y))return;
   }
   ms.forEach(mobHit);ss.forEach(sheepHit);
-  if((ms.length||ss.length)&&holdingSword()){const t0=ms[0]||ss[0];wearTool(1,t0.x,t0.y-8)} /* ein Schlag = 1 Haltbarkeit */
+  if(ms.length||ss.length){const t0=ms[0]||ss[0];wearTool(1,t0.x,t0.y-8)} /* ein Schlag = 1 Haltbarkeit */
   slash.t0=gt;slash.a=a;slash.R=R;slash.k=k;slash.dir=-slash.dir; /* abwechselnd hin und zurück */
   p.swing=0;p.up=false;
   if(Math.abs(Math.cos(a))>=Math.abs(Math.sin(a)))p.fx=Math.sign(Math.cos(a));else{p.fx=0;p.up=Math.sin(a)<0}
@@ -1469,7 +1522,13 @@ function mobAI(m,dt){
 }
 function hurtPlayer(m,dmg=1){ /* dmg 1 = halbes Herz */
   if(hurtT>0||curt||inside)return;
-  hurtT=.9;{const c=slots[23],a=Math.min(armorHp(),dmg);if(c)c.hp=armorHp()-a;health=Math.max(0,health-(dmg-a))}setHearts();nap=null;
+  hurtT=.9;
+  if(capLit()){ /* Treffer: Fackel an der Minenkappe geht aus, Kappe ist kaputt */
+    slots[23]={id:'minecapx',n:1};renderInv();
+    for(let i=0;i<8;i++)parts.push({x:p.x+(Math.random()-.5)*6,y:p.y-4,z:18+Math.random()*6,vx:(Math.random()-.5)*14,vy:(Math.random()-.5)*6,vz:14+Math.random()*18,age:.2,c:['#8a8a99','#5a5a66','#3a3a44'][i%3]});
+    mineNotice('Deine Fackel ist erloschen!');
+  }
+  {const c=slots[23],a=Math.min(armorHp(),dmg);if(c&&!isMinerCap(c.id))c.hp=armorHp()-a;health=Math.max(0,health-(dmg-a))}setHearts();nap=null;
   const a=Math.atan2(p.y-m.y,p.x-m.x);
   for(let i=0;i<7;i++){const nx=p.x+Math.cos(a)*1.5,ny=p.y+Math.sin(a)*1.5;if(collide(nx,ny))break;p.x=nx;p.y=ny}
   for(let i=0;i<12;i++)parts.push({x:p.x,y:p.y,z:8+Math.random()*8,vx:(Math.random()-.5)*60,vy:(Math.random()-.5)*20,vz:20+Math.random()*40,age:.3,c:['#e8344e','#ff9aa8','#ffffff'][i%3]});
@@ -1697,7 +1756,7 @@ function drawShadows(list,cx,cy,t,x0,x1,y0,y1){
     else if(o.sheep){const q=o.sheep;cast(animalSil(q.k,q.dir),Math.round(q.x-cx)-16,Math.round(q.y-cy),28)}
     else if(o.tent)cast(TENT,(o.tent.x-1)*T-cx,(o.tent.y+1)*T-cy-2,62);
     else if(o.mine)cast(MINE,(o.mine.x-1)*T-cx,(o.mine.y+1)*T-cy-2,54);
-    else if(o.bench&&o.bench.id==='fence'){const b=o.bench;cast(fenceSil(fenceMask(b.x,b.y)),b.x*T-cx,(b.y+1)*T-cy-2,16)}
+    else if(o.bench&&(o.bench.id==='fence'||(o.bench.id==='gate'&&!o.bench.open))){const b=o.bench;cast(fenceSil(fenceMask(b.x,b.y)),b.x*T-cx,(b.y+1)*T-cy-2,16)}
     else if(o.bench&&!isTorch(o.bench.id)){const b=o.bench,im=b.id==='furnace'?FURN:BENCH;cast(im,b.x*T-cx,(b.y+1)*T-cy,20)}
     else if(o.q&&!o.q.fallAt){const sp=sprOf(o.q);cast(sp,o.x+(sp.ox||0),o.b-1,sp.height)}
   }
@@ -1746,6 +1805,7 @@ function drawLight(){
   for(const f of placed.values())if(isTorch(f.id))glow(f.x*T+8,f.y*T+4,isStandTorch(f.id)?96:40);
   for(const f of placed.values())if(f.id==='mine'&&f.root)for(const fx of [7,41])glow((f.x-1)*T+fx,(f.y+1)*T-56+24,60);
   if(holdingTorch())glow(p.x,p.y-8,44);
+  if(capLit())glow(p.x,p.y-18,40);
   ctx.drawImage(ltC,0,0);
   blueLights(cx,cy,n);
   mobGlow();
@@ -1793,6 +1853,14 @@ function drawPlayer(sx,sy,t){
     if(p.up)c('#8b5a3c',bx,by+3,bw,3);
     else{c('#5a3a22',bx,by+4,1,3);c('#5a3a22',bx+bw-1,by+4,1,3)}
     c('#3b2410',bx-1,by+3,bw+2,1);
+    if(isMinerCap(slots[23].id)){ /* Fackel vorne auf der Kappe */
+      const lit=slots[23].id==='minecap',fl=Math.sin(t*11)>0?1:0,tx=Math.round(sx)+(p.fx?p.fx*3:0);
+      if(p.up){if(lit)drawFlame(Math.round(sx),by-3,1,fl,false)} /* von hinten ragt nur die Flamme über die Kappe */
+      else{
+        c('#8a5f2e',tx-1,by-4,2,5);c('#c8964f',tx-1,by-4,1,5);c('#3a3038',tx-2,by+1,4,1);
+        if(lit)drawFlame(tx,by-4,1,fl,false);else{c('#23232b',tx-1,by-6,2,2);c('#4a4a56',tx-1,by-6,1,1)}
+      }
+    }
   }
   drawHand(sx,sy,t);
 }
@@ -1905,7 +1973,7 @@ function renderWorld(t){
     cursorBox(hv.x*T-cx,hv.y*T-cy,inRange(hv.x,hv.y,PLACE_MUL)&&(!!pf.link||!!bldMask(hv.x,hv.y)),t);
   }else if(hv&&placing){
     const ok=canPlace(hv.x,hv.y),gx=hv.x*T-cx,gy=hv.y*T-cy;
-    ctx.globalAlpha=.65;if(held.id==='bridge')drawBridge(gx,gy,bridgeO(hv.x,hv.y));else if(held.id==='tent')ctx.drawImage(TENT,gx-T,gy+T-64);else if(held.id==='mine')drawMine({x:hv.x,y:hv.y},cx,cy,t);else if(held.id==='bed')ctx.drawImage(BED,gx,gy-4);else if(isTorch(held.id))drawTorch({id:held.id,x:hv.x,y:hv.y},cx,cy,t);else if(held.id==='fence')drawFence({id:'fence',x:hv.x,y:hv.y},cx,cy,t);else ctx.drawImage(held.id==='furnace'?FURN:BENCH,gx,gy+T-20);ctx.globalAlpha=1;
+    ctx.globalAlpha=.65;if(held.id==='bridge')drawBridge(gx,gy,bridgeO(hv.x,hv.y));else if(held.id==='tent')ctx.drawImage(TENT,gx-T,gy+T-64);else if(held.id==='mine')drawMine({x:hv.x,y:hv.y},cx,cy,t);else if(held.id==='bed')ctx.drawImage(BED,gx,gy-4);else if(isTorch(held.id))drawTorch({id:held.id,x:hv.x,y:hv.y},cx,cy,t);else if(held.id==='gate')drawGate({id:'gate',x:hv.x,y:hv.y,open:false},cx,cy,t);else if(held.id==='fence')drawFence({id:'fence',x:hv.x,y:hv.y},cx,cy,t);else ctx.drawImage(held.id==='furnace'?FURN:BENCH,gx,gy+T-20);ctx.globalAlpha=1;
     ctx.fillStyle=ok?'rgba(80,255,120,.35)':'rgba(255,70,70,.4)';if(held.id==='tent')ctx.fillRect(gx-T,gy-3*T,3*T,4*T);else if(held.id==='mine')ctx.fillRect(gx-T,gy-2*T,3*T,3*T);else if(held.id==='bed')ctx.fillRect(gx,gy,2*T,3*T);else ctx.fillRect(gx,gy,T,T);
   }else if(hv){
     const pb=placed.get(key(hv.x,hv.y)),bb=bridges.get(key(hv.x,hv.y)),ok=(inRange(hv.x,hv.y)&&choppable(tile(hv.x,hv.y)))||(pb&&pb.id!=='tent'&&pb.id!=='mine'&&nearBench(pb))||(bb&&inRange(hv.x,hv.y)&&!playerOn(hv.x,hv.y));
@@ -2048,7 +2116,42 @@ const caveO=new Map(),caveP=new Map(),caveMined=new Set(),caveItems=[],wItems=[]
 let cave0=null,caveNote=0;
 const mul32=a=>()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 const cWall=(x,y)=>x<0||y<0||x>=CW||y>=CH||cave0.g[y*CW+x]===1;
-function caveReset(){cave0=null;caveO.clear();caveP.clear();caveMined.clear();caveItems.length=0}
+/* Höhlenkarte: erkundete Kacheln (1 = gesehen), Erkundungsradius in Kacheln; CAVE_LOS = nur was man auch sieht, nicht durch Felswände */
+const CAVE_VIEW=20,CAVE_LOS=true,caveSeen=new Uint8Array(CW*CH);
+let caveMapImg=null,caveAt='';
+function caveReset(){cave0=null;caveO.clear();caveP.clear();caveMined.clear();caveItems.length=0;caveSeen.fill(0);caveMapImg=null;caveAt=''}
+function caveMapPaint(x,y){
+  if(!caveMapImg)return;
+  const g=caveMapImg.getContext('2d'),X=x*8,Y=y*8,R=(c,a,b,w,h)=>{g.fillStyle=c;g.fillRect(X+a,Y+b,w,h)};
+  if(cWall(x,y)){
+    const edge=!cWall(x-1,y)||!cWall(x+1,y)||!cWall(x,y-1)||!cWall(x,y+1);
+    R(edge?'#59628a':'#1d2139',0,0,8,8);
+    if(edge){if(!cWall(x,y+1))R('#3f4768',0,6,8,2);if(!cWall(x,y-1))R('#8c95b8',0,0,8,1)}
+  }else{
+    const h=ih(x,y,5);
+    R((x+y)&1?'#3c4474':'#393f70',0,0,8,8);
+    if(h%4===0)R('#4a5388',(h>>>3)%6+1,(h>>>6)%6+1,2,1);
+  }
+}
+function caveMapRebuild(){
+  caveMapImg=mk(CW*8,CH*8,()=>{});
+  for(let y=0;y<CH;y++)for(let x=0;x<CW;x++)if(caveSeen[y*CW+x])caveMapPaint(x,y);
+}
+/* Erkunden: Strahlen vom Spieler aus, Radius CAVE_VIEW, stoppen an der ersten Felswand (Wand selbst wird sichtbar) */
+function caveExplore(){
+  if(!cave||!cave0)return;
+  const fx=p.x/T,fy=(p.y-4)/T,ix=Math.floor(fx),iy=Math.floor(fy),at=ix+','+iy;
+  if(at===caveAt)return;caveAt=at;
+  const see=(x,y)=>{if(x<0||y<0||x>=CW||y>=CH)return false;const i=y*CW+x;if(!caveSeen[i]){caveSeen[i]=1;caveMapPaint(x,y)}return true};
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)see(ix+dx,iy+dy);
+  const R=CAVE_VIEW;
+  if(!CAVE_LOS){for(let y=iy-R;y<=iy+R;y++)for(let x=ix-R;x<=ix+R;x++)if(Math.hypot(x+.5-fx,y+.5-fy)<=R)see(x,y);return}
+  const N=360;
+  for(let a=0;a<N;a++){
+    const ca=Math.cos(a/N*6.2832),sa=Math.sin(a/N*6.2832);
+    for(let r=.5;r<=R;r+=.5){const x=Math.floor(fx+ca*r),y=Math.floor(fy+sa*r);if(!see(x,y)||cWall(x,y))break}
+  }
+}
 const needC=o=>o.k==='coal'?4:3; /* Sekunden bis der Brocken bricht */
 const COALS=[0,1,2].map(s=>mk(16,14,g=>{g.drawImage(pad(rock(14,12,GR,{s:s+20})),0,0);const B=[[[3,3,4,3],[8,7,4,3],[3,8,3,2]],[[5,2,3,3],[9,6,4,4],[2,7,3,3]],[[2,4,3,3],[7,3,4,3],[10,8,3,3]]][s];for(const [x,y,w,h] of B){px(g,'#0e0f17',x,y,w,h);px(g,'#2a2f45',x+1,y+h-1,w-1,1);px(g,'#6a7190',x,y,1,1)}px(g,'#fff',B[1][0]+1,B[1][1],1,1)}));
 const mixc=(a,b,t)=>{const f=s=>[1,3,5].map(i=>parseInt(s.substr(i,2),16)),A=f(a),B=f(b);return'rgb('+A.map((v,i)=>Math.round(v+(B[i]-v)*t)).join(',')+')'};
@@ -2133,7 +2236,7 @@ function genCave(){
         for(const [dx,h,w] of [[-3,8,3],[0,11,4],[3,7,3]]){P('#1b6a8a',x+dx-1,y-h,w+1,h);P('#2fb4d8',x+dx,y-h+1,w-1,h-1);P('#8ff0ff',x+dx,y-h+1,1,h-3);P('#fff',x+dx,y-h+1,1,1)}
       }
     });
-    cave0={seed,g,cr,bg};caveO.clear();for(const [k,o] of objs)caveO.set(k,o);
+    cave0={seed,g,cr,bg};caveO.clear();for(const [k,o] of objs)caveO.set(k,o);caveMapRebuild();caveAt='';
     return;
   }
 }
@@ -2156,8 +2259,8 @@ function placeCave(x,y){const s=slots[sel];caveP.set(key(x,y),{id:s.id,x,y});s.n
 function enterCave(){
   if(!cave0||cave0.seed!==seed)genCave();
   wItems.push(...items.splice(0));items.push(...caveItems.splice(0));wMobs.push(...mobs.splice(0));wAnimals.push(...animals.splice(0));shots.length=0;parts.length=0;
-  cave={rx:p.x,ry:p.y};p.x=CDX*T+8;p.y=6*T+8;p.fx=0;p.up=true;cam.x=p.x-W/2;cam.y=p.y-H/2;state.tq=null;
-  if(!holdingTorch())mineNotice('Stockdunkel … halte eine Fackel (Rechtsklick)');
+  cave={rx:p.x,ry:p.y};caveAt='';p.x=CDX*T+8;p.y=6*T+8;p.fx=0;p.up=true;cam.x=p.x-W/2;cam.y=p.y-H/2;state.tq=null;
+  if(!holdingTorch()&&!capLit())mineNotice('Stockdunkel … halte eine Fackel (Rechtsklick)');
 }
 function leaveCave(){
   caveItems.push(...items.splice(0));items.push(...wItems.splice(0));mobs.push(...wMobs.splice(0));animals.push(...wAnimals.splice(0));parts.length=0;
@@ -2178,7 +2281,7 @@ function caveStep(dt){
     if(!p.moving){if(Math.abs(ex)>=Math.abs(ey)){p.fx=Math.sign(ex);p.up=false}else{p.fx=0;p.up=ey<0}}
     const spd=b?1:(slots[sel].id==='stonepick'?1.25:1),k=key(h.x,h.y),bx=(h.x+.5)*T,by=(h.y+1)*T-3;
     tgt.dmg=(tgt.dmg||0)+dt*spd;state.hitT+=dt*spd;
-    if(b){if(tgt.dmg>=.7){caveP.delete(k);caveDrop(b.id,bx,by);state.tq=null}}
+    if(b){if(tgt.dmg>=.7){caveP.delete(k);caveDrop(b.id,bx,by);state.tq=null;wearTool(.5,bx,by-6)}}
     else{
       const cl=o.k==='coal',cols=cl?['#1d2030','#454b63']:['#8a91a8','#b8bfd4'];
       if(tgt.dmg>=needC(o)){caveO.delete(k);caveMined.add(k);state.tq=null;leaves(bx,by-6,9,cols);caveDrop(cl?'coal':'stone',bx,by);wearTool(1,bx,by-6)}
@@ -2208,6 +2311,7 @@ function caveLight(t,cx,cy,night){
   ltG.globalCompositeOperation='destination-out';ltG.imageSmoothingEnabled=false;
   const fk=(x,y)=>1+Math.sin(t*13+x*.7+y)*.03,L=[[p.x,p.y-8,22,1]]; /* x, y, Radius, Stärke, Farbe, Tönung */
   if(holdingTorch())L.push([p.x,p.y-8,70*fk(0,0),2,isBlue(slots[sel].id)?'70,150,255':'255,140,40',.2]);
+  if(capLit())L.push([p.x,p.y-18,62*fk(1,1),2,'255,140,40',.2]);
   for(const b of caveP.values()){const st=isStandTorch(b.id);L.push([b.x*T+8,b.y*T+(st?0:4),(st?104:56)*fk(b.x,b.y),2,isBlue(b.id)?'70,150,255':'255,140,40',.2])}
   for(const fx of [7,41])L.push([(CDX-1)*T+fx,CDY*T-32+13,62*fk(fx,0),2,'255,140,40',.2]);
   for(const q of cave0.cr)L.push([q.x,q.y-6,28,1,'90,220,255',.2]);
@@ -2356,6 +2460,7 @@ document.body.appendChild(mapEl);
 const mapCv=mapEl.querySelector('canvas'),mapG=mapCv.getContext('2d'),mapInfo=mapEl.querySelector('span');
 /* Nebel für Unerkundetes */
 const mapFog=mk(32,32,g=>{g.fillStyle='#1b2744';g.fillRect(0,0,32,32);g.fillStyle='#223154';for(const [x,y,w] of [[3,5,8],[5,3,4],[19,20,10],[22,18,5]])g.fillRect(x,y,w,3);g.fillStyle='#31426b';g.fillRect(25,6,1,1);g.fillRect(10,24,1,1)});
+const caveFog=mk(32,32,g=>{g.fillStyle='#0a0c16';g.fillRect(0,0,32,32);g.fillStyle='#10131f';for(const [x,y,w] of [[3,5,8],[5,3,4],[19,20,10],[22,18,5]])g.fillRect(x,y,w,3);g.fillStyle='#1a1e33';g.fillRect(25,6,1,1);g.fillRect(10,24,1,1)});
 function mapChunk(x,y){
   const cx=Math.floor(x/MC),cy=Math.floor(y/MC),k=key(cx,cy);let c=mapChunks.get(k);
   if(!c){const lo=mk(MC,MC,()=>{});c={cx,cy,lo,g:lo.getContext('2d'),code:new Uint8Array(MC*MC),st:new Uint8Array(MC*MC),hi:null,dirty:true};mapChunks.set(k,c)}
@@ -2372,6 +2477,8 @@ function mapPaint(c,x,y){
 function mapUpdate(k){const x=Math.floor(k/65536)-32768,y=k%65536-32768,c=mapChunk(x,y);if(c.st[mapIdx(c,x,y)]===2)mapPaint(c,x,y)}
 function mapReset(){mapChunks.clear();mapHi.length=0;mapQ.length=0;mapHead=0;mapAt='';mapX=mapY=0;waypoints.length=0}
 const mapPos=()=>({x:Math.floor(((inside||cave||{rx:p.x}).rx)/T),y:Math.floor(((inside||cave||{ry:p.y}).ry)/T)});
+/* Kartenmitte = Spieler: in der Höhle die echte Position in der Höhle, sonst die Kachelmitte */
+const mapCenter=()=>{if(cave)return{x:p.x/T,y:(p.y-4)/T};const m=mapPos();return{x:m.x+.5,y:m.y+.5}};
 /* Detailbild eines Blocks im Stil der Spielwelt */
 function mapDetail(c){
   if(!c.hi){ /* höchstens 40 Detailbilder im Speicher */
@@ -2406,6 +2513,7 @@ function mapDetail(c){
   }
 }
 function mapStep(){
+  if(cave)caveExplore();
   const {x,y}=mapPos(),at=x+','+y;
   if(at!==mapAt){
     mapAt=at;
@@ -2429,36 +2537,71 @@ function mapDraw(){
   const d=Math.min(2,devicePixelRatio||1),w=mapCv.clientWidth,h=mapCv.clientHeight,W2=Math.round(w*d),H2=Math.round(h*d);
   if(mapCv.width!==W2||mapCv.height!==H2){mapCv.width=W2;mapCv.height=H2}
   if(!mapZoom)mapZoom=Math.max(3.5,Math.min(w,h)/66);
-  const g=mapG,me=mapPos(),z=mapZoom*d,ox=W2/2-(me.x+.5+mapX)*z,oy=H2/2-(me.y+.5+mapY)*z,sx=x=>Math.round(ox+x*z),sy=y=>Math.round(oy+y*z);
+  const g=mapG,mc=mapCenter(),me=cave?{x:Math.floor(mc.x),y:Math.floor(mc.y)}:mapPos(),z=mapZoom*d,ox=W2/2-(mc.x+mapX)*z,oy=H2/2-(mc.y+mapY)*z,sx=x=>Math.round(ox+x*z),sy=y=>Math.round(oy+y*z);
   g.imageSmoothingEnabled=false;
-  g.save();g.translate(ox%96,oy%96);g.scale(3,3);g.fillStyle=g.createPattern(mapFog,'repeat');g.fillRect(-32,-32,W2/3+64,H2/3+64);g.restore();
-  let budget=2; /* höchstens 2 Detailbilder pro Bild neu zeichnen */
-  for(const c of mapChunks.values()){
-    const a=sx(c.cx*MC),b=sy(c.cy*MC),a2=sx((c.cx+1)*MC),b2=sy((c.cy+1)*MC);
-    if(a2<0||b2<0||a>W2||b>H2)continue;
-    const fine=mapZoom>=2.5;
-    if(fine&&(c.dirty||!c.hi)&&budget>0){budget--;mapDetail(c)}
-    g.drawImage(fine&&c.hi?c.hi:c.lo,a,b,a2-a,b2-b);
-  }
-  /* Gebautes als Symbole */
-  for(const o of placed.values()){
-    const img=ICONC[o.id];if(!img||((o.id==='tent'||o.id==='mine')&&!o.root)||!mapCode(o.x,o.y))continue;
-    const n=26*d,x=sx(o.x+.5)-n/2,y=sy(o.y+.5)-n/2;
-    g.fillStyle='#1a2540';g.fillRect(x-2*d,y-2*d,n+4*d,n+4*d);g.drawImage(img,x,y+n*.1,n,n*.8);
-  }
-  /* Wegpunkte (ausgeblendete blass) */
-  for(const o of waypoints){
-    const x=sx(o.x+.5),y=sy(o.y+.5);
-    const n=Math.round(2*d)*9;g.globalAlpha=o.show?1:.4;g.drawImage(wpPin(o.color),x-n/2,y-n/2,n,n);
-    g.lineWidth=3*d;g.strokeStyle='#0e1528';
-    g.font='bold '+12*d+'px monospace';g.textAlign='center';g.strokeText(o.name,x,y-12*d);g.fillStyle='#fff';g.fillText(o.name,x,y-12*d);g.globalAlpha=1;
+  g.save();g.translate(ox%96,oy%96);g.scale(3,3);g.fillStyle=g.createPattern(cave?caveFog:mapFog,'repeat');g.fillRect(-32,-32,W2/3+64,H2/3+64);g.restore();
+  /* kleines Rechteck in Kachel-Achtel (0..8) zeichnen: Pixel-Optik wie das Detailbild */
+  const fr=(col,tx,ty,a,b,c2,e)=>{const x0=sx(tx+a/8),y0=sy(ty+b/8);g.fillStyle=col;g.fillRect(x0,y0,Math.max(1,sx(tx+(a+c2)/8)-x0),Math.max(1,sy(ty+(b+e)/8)-y0))};
+  const title=cave?'HÖHLENKARTE':'KARTE',tb=mapEl.querySelector('#mhead b');if(tb.textContent!==title)tb.textContent=title;
+  if(cave&&cave0&&caveMapImg){
+    g.drawImage(caveMapImg,sx(0),sy(0),sx(CW)-sx(0),sy(CH)-sy(0));
+    /* Erze, Kristalle und Fackeln – nur auf erkundeten Kacheln */
+    for(const o of caveO.values()){
+      if(!caveSeen[o.ty*CW+o.tx])continue;
+      if(o.k==='coal'){fr('#aab3d0',o.tx,o.ty,1,1,6,6);fr('#0b0c14',o.tx,o.ty,2,2,4,4);fr('#6a7190',o.tx,o.ty,2,2,1,1)}
+      else{fr('#9aa2b8',o.tx,o.ty,2,2,4,4);fr('#cfd5e8',o.tx,o.ty,2,2,2,1)}
+    }
+    for(const q of cave0.cr){const tx=Math.floor(q.x/T),ty=Math.floor(q.y/T);if(caveSeen[ty*CW+tx])fr('#2fb4d8',tx,ty,3,3,2,2)}
+    for(const b of caveP.values()){if(!caveSeen[b.y*CW+b.x])continue;fr(isTorch(b.id)?(isBlue(b.id)?'#4a9bff':'#ff9a2a'):'#c8964f',b.x,b.y,2,2,4,4)}
+    /* Ausgang */
+    const im=ICONC.mine;
+    if(im&&caveSeen[CDY*CW+CDX]){
+      const n=26*d,x=sx(CDX+.5)-n/2,y=sy(CDY+.5)-n/2;
+      g.fillStyle='#1a2540';g.fillRect(x-2*d,y-2*d,n+4*d,n+4*d);g.drawImage(im,x,y+n*.1,n,n*.8);
+      g.lineWidth=3*d;g.strokeStyle='#0e1528';g.font='bold '+12*d+'px monospace';g.textAlign='center';
+      g.strokeText('Ausgang',sx(CDX+.5),y+n+14*d);g.fillStyle='#fff';g.fillText('Ausgang',sx(CDX+.5),y+n+14*d);
+    }
+  }else if(!cave){
+    let budget=2; /* höchstens 2 Detailbilder pro Bild neu zeichnen */
+    for(const c of mapChunks.values()){
+      const a=sx(c.cx*MC),b=sy(c.cy*MC),a2=sx((c.cx+1)*MC),b2=sy((c.cy+1)*MC);
+      if(a2<0||b2<0||a>W2||b>H2)continue;
+      const fine=mapZoom>=2.5;
+      if(fine&&(c.dirty||!c.hi)&&budget>0){budget--;mapDetail(c)}
+      g.drawImage(fine&&c.hi?c.hi:c.lo,a,b,a2-a,b2-b);
+    }
+    /* Gebautes als Symbole; Zäune/Tore nur als dünne Latten auf dem Boden, damit man das Gelände darunter sieht */
+    for(const o of placed.values()){
+      if(!mapCode(o.x,o.y))continue;
+      if(o.id==='fence'||o.id==='gate'){
+        const m=fenceMask(o.x,o.y),gate=o.id==='gate',open=gate&&!!o.open,rail=gate?'#f0c985':'#c8964f';
+        if(!open){
+          if(m&1){fr(rail,o.x,o.y,0,2,4,1);fr(rail,o.x,o.y,0,5,4,1)}
+          if(m&2){fr(rail,o.x,o.y,4,2,4,1);fr(rail,o.x,o.y,4,5,4,1)}
+          if(m&4){fr(rail,o.x,o.y,2,0,1,4);fr(rail,o.x,o.y,5,0,1,4)}
+          if(m&8){fr(rail,o.x,o.y,2,4,1,4);fr(rail,o.x,o.y,5,4,1,4)}
+        }
+        fr('#3b2410',o.x,o.y,3,2,2,4);fr('#f0c985',o.x,o.y,3,2,2,1);
+        continue;
+      }
+      const img=ICONC[o.id];if(!img||((o.id==='tent'||o.id==='mine')&&!o.root))continue;
+      const n=26*d,x=sx(o.x+.5)-n/2,y=sy(o.y+.5)-n/2;
+      g.fillStyle='#1a2540';g.fillRect(x-2*d,y-2*d,n+4*d,n+4*d);g.drawImage(img,x,y+n*.1,n,n*.8);
+    }
+    /* Wegpunkte (ausgeblendete blass) */
+    for(const o of waypoints){
+      const x=sx(o.x+.5),y=sy(o.y+.5);
+      const n=Math.round(2*d)*9;g.globalAlpha=o.show?1:.4;g.drawImage(wpPin(o.color),x-n/2,y-n/2,n,n);
+      g.lineWidth=3*d;g.strokeStyle='#0e1528';
+      g.font='bold '+12*d+'px monospace';g.textAlign='center';g.strokeText(o.name,x,y-12*d);g.fillStyle='#fff';g.fillText(o.name,x,y-12*d);g.globalAlpha=1;
+    }
   }
   /* Spieler: Pfeil in Blickrichtung mit pulsierendem Ring */
-  const mx=sx(me.x+.5),my=sy(me.y+.5),t=(gt*.8)%1;
+  const mx=sx(mc.x),my=sy(mc.y),t=(gt*.8)%1;
   g.lineWidth=2*d;g.strokeStyle='rgba(255,255,255,'+(1-t)+')';g.beginPath();g.arc(mx,my,(10+t*18)*d,0,7);g.stroke();
   const an=Math.round(2*d)*17;g.drawImage(pixArrow(p.fx>0?0:p.fx<0?Math.PI:p.up?-Math.PI/2:Math.PI/2,'#ffe14a'),mx-an/2,my-an/2,an,an);
   mapTipUpdate();
-  const txt=me.x+', '+me.y;if(mapInfo.textContent!==txt)mapInfo.textContent=txt;
+  const txt=(cave?'Höhle ':'')+me.x+', '+me.y;if(mapInfo.textContent!==txt)mapInfo.textContent=txt;
 }
 function mapToggle(){
   mapOpen=!mapOpen;mapEl.style.display=mapOpen?'block':'none';mouse.down=false;
@@ -2496,7 +2639,7 @@ mapCv.addEventListener('pointerdown',e=>{e.preventDefault();mapCv.setPointerCapt
 const mapTip=document.createElement('div');let mapHover=null;
 mapTip.style.cssText='display:none;position:absolute;transform:translate(-50%,-100%);pointer-events:none;white-space:nowrap;padding:3px 7px;font:bold 12px Inselpixel,monospace;color:#fff;background:#0e1528;border:2px solid #5b7bc0';
 mapCv.parentNode.appendChild(mapTip);
-function mapWorld(px,py){const me=mapPos();return{x:me.x+.5+mapX+px/mapZoom,y:me.y+.5+mapY+py/mapZoom}}
+function mapWorld(px,py){const me=mapCenter();return{x:me.x+mapX+px/mapZoom,y:me.y+mapY+py/mapZoom}}
 function mapTipUpdate(){
   if(!mapHover||wpBox.style.display!=='none'){mapTip.style.display='none';return}
   const [px,py]=mapHover,q=mapWorld(px,py);
@@ -2550,6 +2693,7 @@ addEventListener('keydown',e=>{if(wpBox.style.display==='none')return;e.stopImme
 /* Klicks und Mausrad im Fenster nicht weiterreichen */
 for(const n of ['keydown','pointerdown','wheel'])wpBox.addEventListener(n,e=>{e.stopPropagation();if(e.key==='Escape')wpClose()});
 mapCv.addEventListener('contextmenu',e=>{
+  if(cave){e.preventDefault();return}
   const{x,y}=mapWorld(...mapMid(e));
   const hit=waypoints.find(o=>Math.hypot(o.x+.5-x,o.y+.5-y)*mapZoom<14);
   wpOpen(Math.floor(x),Math.floor(y),hit||null);
@@ -2584,12 +2728,13 @@ pauseEl.innerHTML=`<div style="width:min(290px,92vw);padding:16px;background:#2b
 <b style="color:#ffe14a;text-align:center;font-size:18px">Spiel pausiert</b>
 <button data-a="go" style="${pBt};background:#3f7a4a">Fortsetzen</button>
 <button data-a="arrows" style="${pBt}"></button>
+<button data-a="gate" style="${pBt}"></button>
 <div style="display:flex;gap:8px;align-items:center"><span style="flex:1">Zoom</span><button data-a="out" style="${pBt}">−</button><button data-a="in" style="${pBt}">+</button></div>
 <button data-a="full" style="${pBt}">Vollbild an/aus</button>
 <button data-a="reset" style="${pBt};background:#8a3540"></button></div>`;
 document.body.appendChild(pauseEl);
 const pQ=a=>pauseEl.querySelector('[data-a='+a+']');
-function pauseSync(){pQ('arrows').textContent='Pfeile: '+(arrowsOn?'an':'aus')+' (P)';pQ('reset').textContent=armedReset?'Wirklich? Alles geht verloren':'Spiel zurücksetzen'}
+function pauseSync(){pQ('arrows').textContent='Pfeile: '+(arrowsOn?'an':'aus')+' (P)';pQ('gate').textContent='Tore: '+(gateAuto?'automatisch':'per Rechtsklick');pQ('reset').textContent=armedReset?'Wirklich? Alles geht verloren':'Spiel zurücksetzen'}
 function setPause(v){
   paused=v;armedReset=false;pauseEl.style.display=v?'flex':'none';
   for(const k in keys)keys[k]=false;mouse.down=false;eat.on=false;pauseSync();document.activeElement.blur();
@@ -2600,6 +2745,7 @@ pauseEl.addEventListener('click',e=>{
   armedReset=false;
   if(a==='go')return setPause(false);
   if(a==='arrows')arrowsOn=!arrowsOn;
+  if(a==='gate'){gateAuto=!gateAuto;try{localStorage.setItem('inselspiel-gate-auto',gateAuto?'1':'0')}catch(e){}}
   if(a==='in'||a==='out'){setZoom(zoom+(a==='in'?1:-1));render(gt)}
   if(a==='full'){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.()}
   pauseSync();wpArrows();
@@ -2620,7 +2766,7 @@ function saveGame(){
     const io=inside||cave,pos=io?{x:io.rx,y:io.ry}:{x:p.x,y:p.y};
     localStorage.setItem(SAVE_KEY,JSON.stringify({v:1,seed,x:pos.x,y:pos.y,health,hunger,walkDist,starveDist,dayC,sel,
       slots:Array.from({length:24},(_,i)=>i>=20&&i<=22?null:slots[i]||null),
-      felled:[...felled],cm:[...caveMined],cp:[...caveP],placed:[...placed],bridges:[...bridges],roomP:[...roomP],waypoints},saveStrip));
+      felled:[...felled],cm:[...caveMined],cp:[...caveP],cs:Array.from(caveSeen).join(''),placed:[...placed],bridges:[...bridges],roomP:[...roomP],waypoints},saveStrip));
   }catch(e){}
 }
 function loadGame(){
@@ -2634,6 +2780,7 @@ function loadGame(){
     bridges.clear();for(const [k,v] of d.bridges)Map.prototype.set.call(bridges,k,v);
     roomP.clear();for(const [k,v] of d.roomP)roomP.set(k,v);
     caveReset();for(const k of d.cm||[])caveMined.add(k);for(const [k,v] of d.cp||[])caveP.set(k,v);
+    if(typeof d.cs==='string'&&d.cs.length===CW*CH)for(let i=0;i<d.cs.length;i++)caveSeen[i]=d.cs.charCodeAt(i)===49?1:0;
     for(const v of roomP.values())if(v.main)v.main=roomP.get(key(v.main.x,v.main.y))||v.main; /* Bett: Nebenkacheln wieder mit der Hauptkachel verbinden */
     for(let i=0;i<NSL;i++)slots[i]=d.slots[i]||null;slots[23]=d.slots[23]||null;
     health=d.health;hunger=d.hunger;walkDist=d.walkDist||0;starveDist=d.starveDist||0;dayC=d.dayC;sel=d.sel;

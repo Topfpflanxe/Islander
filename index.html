@@ -161,6 +161,7 @@ addEventListener('wheel',e=>{
   e.preventDefault();
   if(e.ctrlKey){const d=wheelStep(wz,e,40,110);if(d)setZoom(zoom+(d<0?1:-1))}
   else if(invOpen){const dy=e.deltaMode===1?e.deltaY*33:e.deltaMode===2?e.deltaY*300:e.deltaY;craftEl.scrollTop+=dy}
+  else if(ghost){const d=wheelStep(wh,e,40,40);if(d)ghostMul=Math.max(1,Math.min(40,ghostMul*(d<0?1.4:1/1.4)))}
   else{const d=wheelStep(wh,e,40,60);if(d)selectSlot((Math.max(sel,0)+d+5)%5)}
 },{passive:false});
 
@@ -200,6 +201,7 @@ function raw(x,y){const k=key(x,y);let v=rawC.get(k);if(v===undefined){v=isLandR
 function landOnly(x,y){
   if(showOn){const c=showChar(x,y);return c!=='~'&&c!=='='&&!onShowBridge(x,y)}
   const k=key(x,y);let v=landC.get(k);
+  if(v===undefined&&isDesert(x,y)){v=true;landC.set(k,v)} /* Wüste hat kein Wasser */
   if(v===undefined){const n=raw(x,y-1)+raw(x+1,y)+raw(x,y+1)+raw(x-1,y);v=raw(x,y)?n>=2:n>=3;landC.set(k,v)}
   return v;
 }
@@ -207,7 +209,42 @@ function landOnly(x,y){
 function isSnow(x,y){
   if(showOn){const z=zooAt(x,y);return z?z.snow:inWinter(x)&&!!showChar(x,y)}
   const wx=x+fbm(x*.008,y*.008,seed+41)*60,wy=y+fbm(x*.008+60,y*.008+60,seed+42)*60;
-  return fbm(wx/150,wy/150,seed+40)+perlin(x*.11,y*.11,seed+43)*.012<-.037;
+  return fbm(wx/150,wy/150,seed+40)+perlin(x*.11,y*.11,seed+43)*.012<-.037&&!nearDesert(x,y,24+fbm(x*.03,y*.03,seed+86)*30);
+}
+/* Wüste: größtes Biom, pro sehr großer Zelle höchstens eine Fläche (Radius DES_MIN bis DES_MIN+DES_VAR). Sie hat Vorrang vor Schnee: der wird rundherum verdrängt, so grenzt sie nur an Gras oder Wasser. */
+const DES_CELL=900,DES_MIN=170,DES_VAR=50,DES_GAP=40,desC=new Map(),desCC=new Map();let desSeed=null;
+/* Form der Fläche: Abstand zum Rand in Kacheln, negativ = innen */
+function desEdge(d,x,y){
+  const dist=Math.hypot(x-d.x,y-d.y);if(dist>d.R*1.3+DES_GAP)return 99;
+  const w=Math.max(-.25,Math.min(.25,fbm(x*.01,y*.01,seed+84)*.9));
+  return dist+perlin(x*.13,y*.13,seed+85)*3-d.R*(1+w);
+}
+/* Ein Kandidat pro Zelle; zu nahe Nachbarn: nur der mit dem höheren Los bleibt */
+function desCand(cx,cy){
+  const k=key(cx,cy);let d=desCC.get(k);if(d!==undefined)return d;
+  d={R:DES_MIN+rnd(cx,cy,seed+81)*DES_VAR,pr:rnd(cx,cy,seed+80),x:Math.round((cx+rnd(cx,cy,seed+90))*DES_CELL),y:Math.round((cy+rnd(cx,cy,seed+91))*DES_CELL)};
+  desCC.set(k,d);return d;
+}
+function desertAt(cx,cy){
+  if(desSeed!==seed){desC.clear();desCC.clear();desSeed=seed}
+  const k=key(cx,cy);let d=desC.get(k);if(d!==undefined)return d;
+  d=desCand(cx,cy);
+  for(let b=-1;b<=1&&d;b++)for(let a=-1;a<=1&&d;a++){
+    const n=(a||b)&&desCand(cx+a,cy+b);
+    if(n&&n.pr>d.pr&&Math.hypot(n.x-d.x,n.y-d.y)<(n.R+d.R)*1.25+30)d=null;
+  }
+  desC.set(k,d);return d;
+}
+/* true, wenn die Kachel höchstens gap Kacheln vom Wüstenrand entfernt ist (0 = in der Wüste) */
+function nearDesert(x,y,gap){
+  const cx=Math.floor(x/DES_CELL),cy=Math.floor(y/DES_CELL);
+  if(desSeed!==seed)desertAt(cx,cy);
+  for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){const d=desertAt(cx+a,cy+b);if(d&&desEdge(d,x,y)<gap)return true}
+  return false;
+}
+function isDesert(x,y){
+  if(showOn)return inSand(x)&&!!showChar(x,y);
+  return nearDesert(x,y,0);
 }
 /* Zugefrorenes Wasser: Gewässer im Schnee mit höchstens ICE_MAX Kacheln */
 const ICE_MAX=200,waterC=new Map();
@@ -232,15 +269,32 @@ const solid=q=>q.tree&&q.tree!==7&&q.tree!==8;
 const inner=(x,y)=>landOnly(x,y)&&landOnly(x,y-1)&&landOnly(x+1,y)&&landOnly(x,y+1)&&landOnly(x-1,y);
 /* Große 2x2-Steine: Anker links oben, selten */
 const snowSkip=(x,y)=>isSnow(x,y)&&rnd(x,y,seed+50)<.25;
-const bigC=(x,y)=>rnd(x,y,seed+21)<.002&&!snowSkip(x,y)&&inner(x,y)&&inner(x+1,y)&&inner(x,y+1)&&inner(x+1,y+1);
+const bigC=(x,y)=>rnd(x,y,seed+21)<.002&&!isDesert(x,y)&&!isDesert(x+1,y)&&!isDesert(x,y+1)&&!isDesert(x+1,y+1)&&!snowSkip(x,y)&&inner(x,y)&&inner(x+1,y)&&inner(x,y+1)&&inner(x+1,y+1);
 const bigA=(x,y)=>bigC(x,y)&&!bigC(x-1,y)&&!bigC(x,y-1)&&!bigC(x-1,y-1)&&!bigC(x+1,y-1)&&!bigC(x-1,y+1);
+/* Wüste: tote Bäume nur einzeln oder als Mini-Gruppe (2-3), höchstens eine Gruppe pro 22x22-Zelle */
+function desertDead(t,x,y){
+  const C=22,cx=Math.floor(x/C),cy=Math.floor(y/C);
+  if(rnd(cx,cy,seed+73)>=.45)return;
+  const u=rnd(cx,cy,seed+74),n=u<.55?1:u<.82?2:3;
+  const mx=cx*C+5+Math.floor(rnd(cx,cy,seed+75)*12),my=cy*C+5+Math.floor(rnd(cx,cy,seed+76)*12);
+  const off=[[0,0],[3,1],[-2,3]];
+  for(let i=0;i<n;i++){
+    if(x!==mx+off[i][0]||y!==my+off[i][1])continue;
+    t.tree=1;
+    if(rnd(x,y,seed+77)<.22&&inner(x-1,y)&&inner(x+1,y))t.log=1+(rnd(x,y,seed+71)<.5?1:0);
+    else t.dead=1+Math.floor(rnd(x,y,seed+72)*3);
+    t.sx=Math.round((t.h2-.5)*4);t.sy=Math.round((t.h3*7%1-.5)*3);
+  }
+}
 /* tree-Werte: 1-5 Bäume, 6 Busch, 7 Gras, 8 Blume, 9-13 kleine Steine, 14 großer Stein (Anker), 15 großer Stein (Teilkachel) */
 function tile(x,y){
   if(showOn){const k=key(x,y);let q=showC.get(k);if(!q){q=showTile(x,y);showC.set(k,q)}return q}
   const k=key(x,y);let t=tileC.get(k);if(t)return t;
   t={land:landOnly(x,y),snow:isSnow(x,y),tree:0,v:0,h:rnd(x,y,seed+5),h2:rnd(x,y,seed+6),h3:rnd(x,y,seed+8),sx:0,sy:0};
   t.ice=!t.land&&t.snow&&smallWater(x,y);
-  if(t.land&&inner(x,y)){
+  t.sand=isDesert(x,y);
+  if(t.land&&t.sand&&inner(x,y))desertDead(t,x,y);
+  if(t.land&&!t.sand&&inner(x,y)){
     let big=0;
     for(const [a,b] of [[0,0],[-1,0],[0,-1],[-1,-1]])if(bigA(x+a,y+b)){big=a||b?15:14;break}
     if(big)t.tree=big;
@@ -265,6 +319,12 @@ function tile(x,y){
       if(t.snow&&t.tree!==14&&t.tree!==15){
         const ic=fbm(x*.09+700,y*.09+700,seed+60)*2.2,ir=rnd(x,y,seed+61);
         if((ic>.22&&ir<.24)||ir<.004){t.tree=9+Math.floor(r2*5);t.spike=1+Math.floor(rnd(x,y,seed+62)*3)}
+      }
+      /* Pro Baum: Gras 3% hohler Stamm / 0,5% toter Baum, Winter je 4% */
+      if(t.tree>=1&&t.tree<=5){
+        const d=rnd(x,y,seed+70),pL=t.snow?.04:.03,pD=t.snow?.04:.005;
+        if(d<pL){if(inner(x-1,y)&&inner(x+1,y))t.log=1+(rnd(x,y,seed+71)<.5?1:0)}
+        else if(d<pL+pD)t.dead=1+Math.floor(rnd(x,y,seed+72)*3);
       }
       if(t.tree){t.sx=Math.round((t.h2-.5)*4);t.sy=Math.round((t.h3*7%1-.5)*3)}
     }
@@ -427,7 +487,50 @@ const spikeS=[[[8,24,4],[3,11,2],[13,14,3]],[[6,18,4],[12,27,3]],[[4,9,2],[9,15,
   }
   px(g,'#ffffff',1,26,15,2);px(g,'#bcd2f0',2,27,13,1);
 }));
-const sprOf=q=>{const k=q.tree;if(q.spike&&k)return spikeS[q.spike-1];if(q.snow&&k===8)return frostFlowerS[q.v];if(q.snow&&k!==8)return k<=5?snowTreeS[k-1]||snowTreeS[0]:k===6?frostBushS[q.v]:k===7?frostGrassS[q.v]:k<14?snowRockS[k-9]:snowBigS;return k<=5?treeS[k-1]:k===6?bushS[q.v]:k===7?grassS[q.v]:k===8?flowerS[q.v]:k<14?rockS[k-9]:bigS};
+/* ---------- Tote Bäume (3 Formen) und hohle Stämme (2 Formen), je Wüste/Gras/Schnee ---------- */
+const DEADW=[{o:'#4a372c',d:'#7d6553',m:'#a58d76',l:'#d3bfa2'},{o:'#2b201b',d:'#4c3a2e',m:'#6e5745',l:'#94795f'},{o:'#241c1c',d:'#43332c',m:'#624c3f',l:'#86705e'}]; /* Wüste, Gras, Schnee */
+/* Schnee auf alle Oberkanten bzw. Mooskissen */
+function dress(c,b){
+  if(!b)return c;
+  const g=c.getContext('2d'),w=c.width,h=c.height,d=g.getImageData(0,0,w,h).data,on=(x,y)=>y>=0&&y<h&&d[(y*w+x)*4+3]>0;
+  for(let x=0;x<w;x++)for(let y=0;y<h;y++){
+    if(!on(x,y)||on(x,y-1))continue;
+    const n=ih(x>>1,y>>1,9)>>>0;
+    if(b===2){px(g,'#ffffff',x,y);if(on(x,y+1))px(g,n%3?'#ffffff':'#bcd2f0',x,y+1);if(on(x,y+2)&&n%3===0)px(g,'#bcd2f0',x,y+2)}
+    else if(n%5<3){px(g,'#8fd45a',x,y);if(on(x,y+1))px(g,'#4fa83a',x,y+1);if(on(x,y+2)&&n%2)px(g,'#35802c',x,y+2)}
+  }
+  return c;
+}
+/* Äste: [x0,y0,x1,y1,Dicke unten,Dicke oben] */
+const DEADF=[
+  [[14,33,13,20,7,5],[13,20,15,9,5,3],[15,9,13,1,2,1],[13,21,6,15,3,2],[6,15,4,7,2,1],[6,15,2,14,1,1],[14,15,21,11,3,2],[21,11,23,4,2,1],[21,11,26,10,1,1],[14,32,9,33,3,1],[15,32,20,33,3,1]],
+  [[12,33,14,24,8,6],[14,24,8,16,5,3],[8,16,9,6,3,1],[8,16,3,12,2,1],[14,24,19,17,5,3],[19,17,18,7,3,1],[19,17,25,14,2,1],[25,14,26,8,1,1],[12,32,7,33,3,1],[14,32,19,33,3,1]],
+  [[16,33,15,25,7,6],[15,25,11,18,6,4],[11,18,13,11,4,3],[13,11,20,7,3,2],[20,7,25,9,2,1],[20,7,21,2,1,1],[11,18,5,17,2,1],[5,17,3,11,1,1],[13,11,9,5,2,1],[15,32,10,33,3,1],[17,32,22,33,3,1]]
+];
+const deadS=DEADW.map((p,b)=>DEADF.map((f,v)=>{const c=mk(28,34,g=>{
+  const seg=(col,grow,shift,thin)=>{for(const [a,bb,cc,dd,w0,w1] of f){const n=Math.ceil(Math.hypot(cc-a,dd-bb))*2;for(let i=0;i<=n;i++){const t=i/n,w=Math.max(1,Math.round((w0+(w1-w0)*t)*thin)),X=Math.round(a+(cc-a)*t-w/2),Y=Math.round(bb+(dd-bb)*t);px(g,col,X-grow+shift,Y-grow,w+2*grow,1+2*grow)}}};
+  seg(p.o,1,0,1);seg(p.m,0,0,1);seg(p.d,0,1,.45);seg(p.l,0,-1,.25);
+  /* Rindenrisse und Astloch */
+  const tx=[13,12,15][v];
+  px(g,p.o,tx,26,1,4);px(g,p.o,tx+2,29,1,3);px(g,p.o,tx-1,[21,22,19][v],3,3);px(g,'#120c0a',tx,[22,23,20][v],1,2);
+});c.ox=-6;return dress(c,b)}));
+const logS=DEADW.map((p,b)=>[0,1].map(v=>{const c=mk(34,17,g=>{
+  const top=v?4:3,bot=15;
+  /* Aststummel */
+  const ax=v?22:13;px(g,p.o,ax,0,5,top+1);px(g,p.m,ax+1,1,3,top);px(g,p.l,ax+1,1,1,top);px(g,'#d9b98a',ax+1,0,3,1);
+  /* Stamm */
+  px(g,p.o,6,top,26,bot-top+1);px(g,p.m,6,top+1,25,bot-top-1);px(g,p.l,7,top+1,23,2);px(g,p.d,6,bot-3,25,3);
+  for(const [x,y,w] of [[12,top+4,6],[22,top+5,7],[16,bot-4,5],[9,top+7,3],[25,top+2,4]])px(g,p.o,x,y,w,1);
+  /* gesplittertes Ende rechts */
+  g.clearRect(31,top,3,2);g.clearRect(30,top+4,4,2);g.clearRect(32,bot-3,2,4);px(g,p.o,31,top+2,2,2);px(g,p.l,30,top+7,3,1);
+  /* hohle Öffnung links: Rand, Jahresring, dunkles Loch */
+  const cy=(top+bot)/2,ry=(bot-top+1)/2;
+  for(let y=top;y<=bot;y++)for(let x=1;x<=12;x++){
+    const d=Math.hypot((x-6.5)/5.2,(y-cy)/ry);
+    if(d<=1.05)px(g,d>.82?p.o:d>.62?'#d9b98a':d>.5?'#9a7347':(x>7&&d>.2?'#2e1f16':'#120b08'),x,y);
+  }
+});c.ox=-9;return dress(c,b)}));
+const sprOf=q=>{const k=q.tree;if(k&&(q.dead||q.log)){const b=q.sand?0:q.snow?2:1;return q.log?logS[b][q.log-1]:deadS[b][q.dead-1]}if(q.spike&&k)return spikeS[q.spike-1];if(q.snow&&k===8)return frostFlowerS[q.v];if(q.snow&&k!==8)return k<=5?snowTreeS[k-1]||snowTreeS[0]:k===6?frostBushS[q.v]:k===7?frostGrassS[q.v]:k<14?snowRockS[k-9]:snowBigS;return k<=5?treeS[k-1]:k===6?bushS[q.v]:k===7?grassS[q.v]:k===8?flowerS[q.v]:k<14?rockS[k-9]:bigS};
 let lit=false; /* Fackel in der Hand (Rechtsklick wechselt) */
 const holdingTorch=()=>{const h=slots[sel];return lit&&!!h&&isHandTorch(h.id)};
 const holdingPlaceable=()=>{const h=slots[sel];return !!h&&!!ITEMS[h.id].place&&!holdingTorch()};
@@ -448,7 +551,7 @@ const durFrac=it=>{if(!it||!DUR[it.id])return -1;return Math.max(0,Math.min(1,du
 const durBar=it=>{if(!it||it.d===undefined)return'';const f=durFrac(it);if(f<0)return'';return'<i class="dur"><u style="width:'+(f*100).toFixed(1)+'%;background:'+(f>.5?'#5fe05a':f>.1?'#ffd23a':'#ff4a3a')+'"></u></i>'};
 const choppable=q=>!q.fallAt&&((q.tree>=1&&q.tree<=8)||(q.tree>=9&&q.tree<=13&&(q.spike||holdingPick())));
 const needOf=k=>k===6?5:k>=9?3:10; /* Sekunden: Baum 10, Busch halb so lang */
-const leafC=q=>{const k=q.tree;if(q.spike)return['#a9ddf7','#ffffff'];if(q.snow&&k>=7&&k<=8)return['#ffffff','#b4cbec'];if(k>=9)return['#8a91a8','#b8bfd4'];if(q.snow&&k<=7)return['#ffffff','#2b6458'];return k<=5?[treePal[k-1].mid,treePal[k-1].light]:k===8?[FC[q.v],'#3fae45']:['#3fae45','#7ee05a']};
+const leafC=q=>{const k=q.tree;if(q.dead||q.log){const w=DEADW[q.sand?0:q.snow?2:1];return[q.snow?'#ffffff':w.m,w.l]}if(q.spike)return['#a9ddf7','#ffffff'];if(q.snow&&k>=7&&k<=8)return['#ffffff','#b4cbec'];if(k>=9)return['#8a91a8','#b8bfd4'];if(q.snow&&k<=7)return['#ffffff','#2b6458'];return k<=5?[treePal[k-1].mid,treePal[k-1].light]:k===8?[FC[q.v],'#3fae45']:['#3fae45','#7ee05a']};
 
 /* ---------- Spieler ---------- */
 const p={x:0,y:0,moving:false,anim:0,fx:0,up:false,swing:0,hx:8,hy:1,chop:null};
@@ -459,7 +562,7 @@ function spawn(){
     if(Math.max(Math.abs(dx),Math.abs(dy))!==r)continue;
     if(1){
       let ok=true;
-      for(let a=-12;a<=12&&ok;a+=6)for(let b=-12;b<=12;b+=6)if(isSnow(dx+a,dy+b)){ok=false;break}
+      for(let a=-12;a<=12&&ok;a+=6)for(let b=-12;b<=12;b+=6)if(isSnow(dx+a,dy+b)||isDesert(dx+a,dy+b)){ok=false;break}
       for(let a=-2;a<=2&&ok;a++)for(let b=-2;b<=2;b++){const t=tile(dx+a,dy+b);if(!t.land||solid(t)){ok=false;break}}
       if(ok){p.x=dx*T+8;p.y=dy*T+12;cam.x=p.x-W/2;cam.y=p.y-H/2;return}
     }
@@ -478,7 +581,8 @@ function collide(px_,py_){
     const q=tile(tx,ty),k=q.tree;if(!k||q.fallAt||k===7||k===8||k===15)continue;
     const base=ty*T+T+q.sy,bx=tx*T+q.sx;
     let rl,rr,rt=base-6,rb=base;
-    if(k<=5){rl=bx+6;rr=bx+10;rt=base-4}
+    if(q.log){rl=bx-6;rr=bx+22;rt=base-7}
+    else if(k<=5){rl=bx+6;rr=bx+10;rt=base-4}
     else if(k===6){rl=bx+3;rr=bx+13;rt=base-7}
     else if(k<14){rl=bx+3;rr=bx+13}
     else{rl=bx;rr=bx+32;rt=ty*T+8;rb=ty*T+32}
@@ -567,7 +671,8 @@ function chopStep(dt){
   if(mouse.in&&!invOpen){
     const h=inside?inTile():hoverTile(),hk=key(h.x,h.y),pk=(inside?roomP:placed).get(hk),b=(pk&&pk.id!=='tent'&&pk.id!=='mine'?pk.main||pk:null)||(inside?null:bridges.get(hk));
     if(b){if(inRange(h.x,h.y)&&!(b.id==='bridge'&&playerOn(h.x,h.y))&&!(!inside&&b.id==='fence'&&slots[sel]&&slots[sel].id==='fence'))bt={b,x:h.x,y:h.y}}
-    else if(!inside&&!holdingPlaceable()){const q=tile(h.x,h.y);if(choppable(q)&&inRange(h.x,h.y))tgt={q,x:h.x,y:h.y}}
+    else if(!inside&&!holdingPlaceable()){const q=tile(h.x,h.y);if(choppable(q)&&inRange(h.x,h.y))tgt={q,x:h.x,y:h.y};
+      else for(const dx of [-1,1]){const n=tile(h.x+dx,h.y);if(!tgt&&n.log&&n.tree&&choppable(n)&&inRange(h.x+dx,h.y))tgt={q:n,x:h.x+dx,y:h.y}}}
   }
   p.chop=null;
   if(bt&&mouse.down){
@@ -1295,6 +1400,7 @@ const nearBench=b=>Math.hypot((b.x+.5)*T-p.x,(b.y+.5)*T-(p.y-1.5))<=INTERACT*T;
 function tileFree(x,y){
   const q=tile(x,y);
   if(!q.land||(q.tree&&q.tree!==7&&q.tree!==8)||placed.has(key(x,y))||onDen(x,y,1))return false;
+  for(const dx of [-1,1]){const n=tile(x+dx,y);if(n.log&&n.tree)return false}
   const l=p.x-4,r=p.x+4,t=p.y-3,b=p.y; /* nicht in den Spieler hinein */
   return !(r>x*T&&l<x*T+T&&b>y*T&&t<y*T+T);
 }
@@ -1381,6 +1487,27 @@ addEventListener('selectstart',e=>{if(!inField(e.target))e.preventDefault()});
    Die Figur läuft dort mit eigener Position (bx,by). p.x/p.y bleiben in der normalen Welt, so zeigen Karte und Spielstand weiter diese. */
 let blank=false,bx=0,by=0,wasCreative=false,stash=null;const bHeld=new Set();
 let real=null;const showC=new Map();
+/* Testszene zeigt die echte Karte der Spielwelt; dazu kommen dort 4 Beispiel-Marker */
+let realWp=null;
+function mapSwap(){
+  revealC.clear();mapX=mapY=0;
+  if(blank){
+    realWp=waypoints.slice();
+    const mid=f=>Math.floor(KLONE.reduce((a,k)=>a+f(k),0)/KLONE.length/T);
+    for(const [name,x,y,color] of [['Biome',-39,-14,'#4ade5a'],['Platzierbares',15,-9,'#ff9a2a'],['Klone',mid(k=>k.x),mid(k=>k.y),'#4a9bff'],['Tiere',16,16,'#ff4d4d']])waypoints.push({name,x,y,color,show:true});
+  }else if(realWp){waypoints.splice(0,waypoints.length,...realWp);realWp=null}
+}
+/* Führt f so aus, als wäre man in der Spielwelt (Gelände, Gefälltes, Gebautes), danach wieder Testszene */
+function asReal(f){
+  if(!showOn)return f();
+  const lists=[[felled,real.felled,Set],[placed,real.placed,Map],[bridges,real.bridges,Map]];
+  const back=lists.map(([m,src,C])=>{const old=[...m];C.prototype.clear.call(m);for(const e of src)C===Set?Set.prototype.add.call(m,e):Map.prototype.set.call(m,e[0],e[1]);return old});
+  showOn=false;
+  try{return f()}finally{
+    showOn=true;
+    lists.forEach(([m,,C],i)=>{C.prototype.clear.call(m);for(const e of back[i])C===Set?Set.prototype.add.call(m,e):Map.prototype.set.call(m,e[0],e[1])});
+  }
+}
 function toggleBlank(){
   if(curt||lift||nap)return;
   if(invOpen)toggleInv();if(mapOpen)mapToggle();
@@ -1417,6 +1544,7 @@ function toggleBlank(){
     ({sel,health,hunger,lit,dayC,dayN,walkDist,starveDist}=real);p.x=real.x;p.y=real.y;
     if(creative!==wasCreative)toggleCreative();real=null;
   }
+  mapSwap();
   cam.x=p.x-W/2;cam.y=p.y-H/2;renderInv();setHearts();setBar(foodFills,hunger);
 }
 addEventListener('keydown',e=>{
@@ -1437,8 +1565,8 @@ const SHOW=[
 '2..1.4..2...5..1..3.',
 '.g..1..b..g..3..5.B.',
 '5.h.....j....h..i...',
-'...i..k~~~~....u.w.v',
-'.t...~~~~~~~i...x.y.',
+'.!.i..k~~~~....u.w.v',
+'.t...~~~~~~~i.>.x.y.',
 '....~~~~~~~~~..v.u..',
 'R..j~~~~~~~~~k..w.x.',
 '....g~~~~~~~~..y.z..',
@@ -1447,9 +1575,9 @@ const SHOW=[
 '.o..........~~......',
 '...p..u.w..~~~~i..4.',
 '.g.....x.v..~~~j....',
-'......y.u.......b...',
+'..?...y.u.......b.%.',
 '3..B......h.......1.',
-'.b....k......z...g..',
+'.b....k....<.z...g..',
 '..5..g...w.2....i..3',
 '.4..1...j...z.B..2..',
 '...2...3..h.4...5...'];
@@ -1458,24 +1586,47 @@ const SHOW_WIN=[
 '2..1.2..2...1..1..1.',
 '.g7.1..b..g..1..1.B.',
 '1.h...8.j..9.h..i...',
-'...i..k====....u.w.v',
+'.?.i..k====.>..u.w.v',
 '.t...=======i...x.y.',
 '....=========..v.u..',
 'R..j=========k..w9x.',
 '....g========..y.z..',
-'.r....======g.......',
+'.r....======g.....!.',
 '..s..h..===...h..g..',
 '.o..........==......',
 '...p..u.w..====i..2.',
-'.g8....x.v..===j....',
+'.g8.<..x.v..===j....',
 '......y.u.......b...',
 '1..B......h.......1.',
 '.b....k.7........g..',
 '..1..g...w.2.D..i..1',
-'.2..1...j........2..',
+'.2..1.%.j........2..',
 '...2...1..h.2...1...'];
 const inWinter=x=>x>=WIN_X&&x<WIN_X+20;
-const showChar=(x,y)=>zooAt(x,y)?.c||(inWinter(x)?SHOW_WIN[y-SHOW_Y]||'':SHOW[y-SHOW_Y]||'')[inWinter(x)?x-WIN_X:x-SHOW_X]||'';
+/* Wüsten-Schauwiese: links neben der Winterwiese; ! ? % tote Bäume, < > hohle Stämme (in allen drei Wiesen verteilt) */
+const SAND_X=WIN_X-25,SHOW_SAND=[
+'....................',
+'....................',
+'....................',
+'....!...............',
+'....................',
+'.............<......',
+'....................',
+'....................',
+'....................',
+'....................',
+'....................',
+'................?...',
+'......>.............',
+'....................',
+'....................',
+'....................',
+'....................',
+'...........%........',
+'....................',
+'....................'];
+const inSand=x=>x>=SAND_X&&x<SAND_X+20;
+const showChar=(x,y)=>zooAt(x,y)?.c||(inSand(x)?SHOW_SAND[y-SHOW_Y]||'':inWinter(x)?SHOW_WIN[y-SHOW_Y]||'':SHOW[y-SHOW_Y]||'')[inSand(x)?x-SAND_X:inWinter(x)?x-WIN_X:x-SHOW_X]||'';
 const onShowBridge=(x,y)=>SHOWB.some(b=>b.x===x&&b.y===y);
 const onShowDen=(x,y)=>[DEN_AT,ZOO_DEN].some(d=>Math.abs(x-d.x)<=1&&y>=d.y-1&&y<=d.y);
 let showOn=false;
@@ -1589,10 +1740,13 @@ function zooDraw(cx,cy){
 }
 function showTile(x,y){
   const c=showChar(x,y),h=rnd(x,y,6),win=zooAt(x,y)?zooAt(x,y).snow:inWinter(x)&&!!c;
-  const q={in:!!c,land:c!=='~'&&c!=='=',snow:win,ice:c==='=',tree:0,v:0,h:rnd(x,y,5),h2:h,h3:rnd(x,y,8),sx:0,sy:0};
+  const q={in:!!c,land:c!=='~'&&c!=='=',sand:inSand(x)&&!!c,snow:win,ice:c==='=',tree:0,v:0,h:rnd(x,y,5),h2:h,h3:rnd(x,y,8),sx:0,sy:0};
   const set=(list,tree)=>{const n=list.indexOf(c);if(c&&n>=0){q.tree=tree+(tree===1||tree===9?n:0);q.v=n}};
   set('12345',1);set('bB',6);set('ghijk',7);set('uvwxyz',8);set('rstop',9);
   if(c==='R')q.tree=14;else if(showChar(x-1,y)==='R'||showChar(x,y-1)==='R'||showChar(x-1,y-1)==='R')q.tree=15;
+  const dv='!?%'.indexOf(c),lv='<>'.indexOf(c);
+  if(c&&dv>=0){q.tree=1;q.dead=dv+1}
+  if(c&&lv>=0){q.tree=1;q.log=lv+1}
   if(onShowBridge(x,y)){q.in=true;q.land=false}
   if(c&&'789'.includes(c)){q.tree=9;q.spike=+c-6}
   return q;
@@ -1645,7 +1799,7 @@ const tv={x:0,y:0};
 const animals=[];let sheepT=0;
 const ANIMAL_COL={sheep:['#ffffff','#e8e4d8','#d6d0be'],pig:['#f4a6b0','#fcc8d0','#d9818f'],cow:['#f4f1ea','#2e2624','#d8d2c4']};
 const snowAt=(x,y)=>isSnow(Math.floor(x/T),Math.floor(y/T));
-const animalOk=(x,y)=>!snowAt(x,y)||(Math.random()<.0004&&!animals.some(a=>snowAt(a.x,a.y)));
+const animalOk=(x,y)=>!isDesert(Math.floor(x/T),Math.floor(y/T))&&!snowAt(x,y)||(Math.random()<.0004&&!animals.some(a=>snowAt(a.x,a.y)));
 function spawnAnimal(x,y){animals.push({k:['sheep','pig','cow'][Math.random()*3|0],x,y,hp:4,dir:Math.random()<.5?1:-1,mv:false,anim:0,flee:0,hitAt:-9,vx:0,vy:0,wt:Math.random()*3,wa:0,id:Math.random()*100})}
 function dropItem(id,bx,by,a=Math.random()*Math.PI*2,r=11+Math.random()*6){
   let gx,gy;
@@ -2157,7 +2311,7 @@ function mobStep(dt){
     const k=['crab','jelly','stump'][Math.random()*3|0];
     for(let i=0;i<30;i++){
       let x=p.x+(Math.random()-.5)*(W+80),y=p.y+(Math.random()-.5)*(H+80);
-      if(Math.hypot(x-p.x,y-p.y)<90)continue;
+      if(Math.hypot(x-p.x,y-p.y)<90||isDesert(Math.floor(x/T),Math.floor(y/T)))continue;
       const land=landOnly(Math.floor(x/T),Math.floor(y/T));
       if(k==='jelly'?land:(!land||collide(x,y)))continue; /* Laternen steigen aus dem Wasser */
       const kk=k==='stump'&&snowAt(x,y)&&Math.random()<.35?'snowman':k;
@@ -2386,8 +2540,9 @@ function stepTrail(e){
   if(d<5)return;
   o.x=e.x;o.y=e.y;o.side=-o.side;
   const tx=Math.floor(e.x/T),ty=Math.floor(e.y/T);
-  if(d>30||!landOnly(tx,ty)||!isSnow(tx,ty)||e.st==='jump')return; /* kein Schnee, Sprung oder Teleport */
-  trail.push({x:e.x-dy/d*2*o.side,y:e.y+dx/d*2*o.side,t:gt});
+  const sand=isDesert(tx,ty);
+  if(d>30||!landOnly(tx,ty)||(!sand&&!isSnow(tx,ty))||e.st==='jump')return; /* weder Schnee noch Sand, Sprung oder Teleport */
+  trail.push({x:e.x-dy/d*2*o.side,y:e.y+dx/d*2*o.side,t:gt,sand});
 }
 function drawTrails(cx,cy){
   stepTrail(p);
@@ -2398,8 +2553,8 @@ function drawTrails(cx,cy){
     const x=Math.round(q.x-cx),y=Math.round(q.y-cy);
     if(x<-4||y<-4||x>W+4||y>H+4)continue;
     ctx.globalAlpha=Math.min(1,(5-(gt-q.t))/2);
-    ctx.fillStyle='rgba(110,140,190,.3)';ctx.fillRect(x-1,y-1,3,2);
-    ctx.fillStyle='rgba(255,255,255,.55)';ctx.fillRect(x-1,y+1,3,1);
+    ctx.fillStyle=q.sand?'rgba(150,90,35,.34)':'rgba(110,140,190,.3)';ctx.fillRect(x-1,y-1,3,2);
+    ctx.fillStyle=q.sand?'rgba(255,230,185,.65)':'rgba(255,255,255,.55)';ctx.fillRect(x-1,y+1,3,1);
   }
   ctx.globalAlpha=1;
 }
@@ -2498,6 +2653,17 @@ function eatStep(dt){
 }
 
 let exitT=0;
+/* ---------- Geist-Modus (nur #dev): C+7, durch alles durch, Mausrad = Tempo. Bewusst ohne Optik. ---------- */
+let ghost=false,ghostMul=4;
+function toggleGhost(){
+  ghost=!ghost;if(ghost||inside||cave||!collide(p.x,p.y))return;
+  for(let r=4;r<4000;r+=4)for(let a=0;a<6.28;a+=4/r){const x=p.x+Math.cos(a)*r,y=p.y+Math.sin(a)*r;if(!collide(x,y)){p.x=x;p.y=y;return}} /* Ausschalten im Wasser / Objekt: nächster freier Platz */
+}
+addEventListener('keydown',e=>{
+  if(!DEV||e.repeat||paused||inField(e.target))return;
+  const seven=c=>c==='Digit7'||c==='Numpad7';
+  if((seven(e.code)&&bHeld.has('KeyC'))||(e.code==='KeyC'&&(bHeld.has('Digit7')||bHeld.has('Numpad7'))))toggleGhost();
+});
 function update(dt){
   dayStep(dt);if(!blank&&inside&&isNight())animals.length=0;if(!blank&&inside&&!isNight())mobs.length=0;furnaceStep(dt);eatStep(dt);napStep(dt);if(!blank)coldStep(dt);hurtStep(dt);if(!wasCold)regenStep(dt);
   let ix=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
@@ -2512,13 +2678,13 @@ function update(dt){
     if(l>1){ix/=l;iy/=l}
     if(Math.abs(ix)>=Math.abs(iy)){p.fx=Math.sign(ix);p.up=false}else{p.fx=0;p.up=iy<0}
     const sprint=!!(keys.ShiftLeft||keys.ShiftRight)&&hunger>3,mul=sprint?1.5:1; /* Shift = Sprinten, 1,5-faches Lauftempo; ab 1,5 Hungersymbolen (3 Halbschritte) oder weniger kein Sprint mehr */
-    const sp=72*dt*mul,ox=p.x,oy=p.y;
-    const nx=p.x+ix*sp;if(!(inside?collideIn:cave?collideCave:collide)(nx,p.y))p.x=nx;
-    const ny=p.y+iy*sp;if(!(inside?collideIn:cave?collideCave:collide)(p.x,ny))p.y=ny;
+    const fly=ghost&&!inside&&!cave,sp=72*dt*(fly?ghostMul:mul),ox=p.x,oy=p.y;
+    const nx=p.x+ix*sp;if(fly||!(inside?collideIn:cave?collideCave:collide)(nx,p.y))p.x=nx;
+    const ny=p.y+iy*sp;if(fly||!(inside?collideIn:cave?collideCave:collide)(p.x,ny))p.y=ny;
     p.anim+=dt*mul;
-    walkDist+=Math.hypot(p.x-ox,p.y-oy)/T; /* tatsächlich gelaufene Kacheln */
+    if(!fly)walkDist+=Math.hypot(p.x-ox,p.y-oy)/T; /* tatsächlich gelaufene Kacheln */
     while(walkDist>=HUNGER_DIST){walkDist-=HUNGER_DIST;if(hunger>0){hunger--;setBar(foodFills,hunger)}}
-    if(hunger<=0){starveDist+=Math.hypot(p.x-ox,p.y-oy)/T;while(starveDist>=50){starveDist-=50;if(health>0){health--;setHearts()}}} /* Hunger 0: alle 50 Kacheln ein halbes Herz Schaden */
+    if(hunger<=0&&!fly){starveDist+=Math.hypot(p.x-ox,p.y-oy)/T;while(starveDist>=50){starveDist-=50;if(health>0){health--;setHearts()}}} /* Hunger 0: alle 50 Kacheln ein halbes Herz Schaden */
   }
   if(inside){
     exitT=!curt&&!invOpen&&Math.floor(p.x/T)===EXT.x&&Math.floor(p.y/T)===EXT.y?exitT+dt:0;
@@ -2527,7 +2693,7 @@ function update(dt){
   }
   if(cave){caveTick(dt);return}
   chopStep(dt);if(blank)zooStep(dt);else{mobStep(dt);sheepStep(dt)}pickupStep(dt);
-  const k=Math.min(1,dt*6);
+  const k=ghost?1:Math.min(1,dt*6); /* Geist: Kamera klebt an der Figur */
   cam.x+=(p.x-W/2-cam.x)*k;cam.y+=(p.y-H/2-cam.y)*k;
 }
 
@@ -2791,6 +2957,19 @@ function drawSnowfall(cx,cy,t){
 
 function drawGround(q,x,y,sx,sy,t,lap){
     if(q.land){
+      if(q.sand){ /* Sandboden, leicht orange */
+        ctx.fillStyle=q.h<.5?'#eabf7e':'#e7bb79';ctx.fillRect(sx,sy,T,T);
+        if(q.h2<.3){ctx.fillStyle='#d9a866';ctx.fillRect(sx+1+Math.floor(q.h*997)%13,sy+1+Math.floor(q.h2*97)%13,2,1)}
+        if(q.h3>.5&&q.h3<.68){ctx.fillStyle='#f5d29a';ctx.fillRect(sx+2+Math.floor(q.h*313)%11,sy+2+Math.floor(q.h2*131)%11,1,1)}
+        const o=landOnly(x,y-1)?0:lap;
+        if(o){ctx.fillStyle='#2e9bff';ctx.fillRect(sx,sy,T,o)}
+        ctx.fillStyle='#f8dca8';
+        if(!landOnly(x,y-1))ctx.fillRect(sx,sy+o,T,1);
+        if(!landOnly(x-1,y))ctx.fillRect(sx,sy+o,1,T-o);
+        if(!landOnly(x+1,y))ctx.fillRect(sx+T-1,sy+o,1,T-o);
+        if(!landOnly(x,y+1)){ctx.fillStyle='#bd8a4e';ctx.fillRect(sx,sy+T-1,T,1)}
+        return;
+      }
       ctx.fillStyle=q.snow?(q.h<.5?'#e6eef9':'#e1eaf7'):(q.h<.5?'#69d036':'#64c932');ctx.fillRect(sx,sy,T,T);
       if(q.h2<.3){ctx.fillStyle=q.snow?'#cbdaef':'#58b928';ctx.fillRect(sx+1+Math.floor(q.h*997)%13,sy+1+Math.floor(q.h2*97)%13,2,1)}
       if(q.h3>.5&&q.h3<(q.snow?.75:.58)){ctx.fillStyle=q.snow?'#ffffff':'#8be85a';ctx.fillRect(sx+2+Math.floor(q.h*313)%11,sy+2+Math.floor(q.h2*131)%11,1,2)}
@@ -2887,7 +3066,8 @@ function renderWorld(t){
     if(o.bench){(o.bench.id==='bed'?drawBed:drawerOf(o.bench.id))(o.bench,cx,cy,t);continue}
     const q=o.q,k=q.tree,sp=sprOf(q),w0=sp.width,h0=sp.height,ox=o.x+(sp.ox||0),age=t-(q.hitAt||-9);
     ctx.fillStyle=q.snow?'rgba(40,70,130,.2)':'rgba(0,60,0,.2)';
-    if(k<=5)ctx.fillRect(o.x+3,o.b-3,10,3);
+    if(q.log)ctx.fillRect(o.x-7,o.b-3,30,4);
+    else if(k<=5)ctx.fillRect(o.x+3,o.b-3,10,3);
     else if(k===6)ctx.fillRect(o.x+2,o.b-3,12,3);
     else if(k>=9&&k<14)ctx.fillRect(o.x+1,o.b-3,14,3);
     else if(k===14)ctx.fillRect(o.x+1,o.b-3,30,3);
@@ -2901,7 +3081,7 @@ function renderWorld(t){
       continue;
     }
     const kk=Math.max(0,1-age/.4),shk=Math.round(Math.sin(age*45)*kk*2.5);
-    const sw=k<=5?Math.round(Math.sin(t*1.2+o.h*40)*.8):(k===7||k===8)?Math.round(Math.sin(t*1.6+o.h*40)*.9):0;
+    const sw=q.dead||q.log?0:k<=5?Math.round(Math.sin(t*1.2+o.h*40)*.8):(k===7||k===8)?Math.round(Math.sin(t*1.6+o.h*40)*.9):0;
     const hh=h0>>1;
     ctx.drawImage(sp,0,hh,w0,h0-hh,ox+Math.round(shk/2),o.b-(h0-hh),w0,h0-hh);
     ctx.drawImage(sp,0,0,w0,hh,ox+sw+shk,o.b-h0,w0,hh);
@@ -3424,7 +3604,7 @@ function mapChunk(x,y){
 }
 const mapIdx=(c,x,y)=>(y-c.cy*MC)*MC+x-c.cx*MC;
 function mapCode(x,y){const c=mapChunks.get(key(Math.floor(x/MC),Math.floor(y/MC)));return c?c.code[mapIdx(c,x,y)]:0}
-const mapCol=(v,q)=>q.ice&&v===1?'#a9d9f4':q.snow&&v===2?'#e4edf8':q.snow&&v===11?'#e4edf8':q.snow&&v>=3&&v<=8?'#2b6458':MCOL[v];
+const mapCol=(v,q)=>q.sand&&v>=3&&v<=5?'#7d6553':q.sand&&v===2?'#e8bd7c':q.ice&&v===1?'#a9d9f4':q.snow&&v===2?'#e4edf8':q.snow&&v===11?'#e4edf8':q.snow&&v>=3&&v<=8?'#2b6458':MCOL[v];
 /* Kreativ: ganzer sichtbarer Kartenausschnitt, getrennt vom Erkundeten */
 const revealC=new Map();
 function revealChunk(cx,cy){return mk(MC,MC,g=>{
@@ -3481,7 +3661,7 @@ function mapDetail(c){
   }
 }
 function mapStep(){
-  if(blank)return;
+  if(blank){if(mapOpen)asReal(mapDraw);return} /* Testszene erkundet nichts in der echten Welt */
   if(cave)caveExplore();
   const {x,y}=mapPos(),at=x+','+y;
   if(at!==mapAt){
@@ -3581,7 +3761,6 @@ function mapDraw(){
   const txt=(cave?'Höhle ':'')+me.x+', '+(0-me.y);if(mapInfo.textContent!==txt)mapInfo.textContent=txt;
 }
 function mapToggle(){
-  if(blank&&!mapOpen){mineNotice('Keine Karte in der Testszene');return}
   mapOpen=!mapOpen;mapEl.style.display=mapOpen?'block':'none';mouse.down=false;
   if(mapOpen){if(invOpen)toggleInv();revealC.clear();mapX=mapY=0}
 }
@@ -3679,7 +3858,7 @@ mapCv.addEventListener('contextmenu',e=>{
 const wpLayer=document.createElement('div');wpLayer.style.cssText='position:fixed;inset:0;z-index:5;pointer-events:none;overflow:hidden';
 document.body.appendChild(wpLayer);
 function wpArrows(){
-  const hide=blank||!arrowsOn||inside||cave||mapOpen||invOpen,me=mapPos();
+  const hide=!arrowsOn||inside||cave||mapOpen||invOpen,me=mapPos();
   while(wpLayer.children.length<waypoints.length)wpLayer.insertAdjacentHTML('beforeend','<div style="position:absolute;width:46px;height:46px"><canvas width="17" height="17" style="position:static;transform:none;width:46px;height:46px;image-rendering:pixelated;opacity:.85"></canvas><span style="position:absolute;left:50%;bottom:100%;white-space:nowrap;font:bold 11px Inselpixel,monospace;color:#fff;text-shadow:1px 1px 0 #0e1528,-1px -1px 0 #0e1528,1px -1px 0 #0e1528,-1px 1px 0 #0e1528"></span></div>');
   [...wpLayer.children].forEach((el,i)=>{
     const o=waypoints[i],vr=cv.getBoundingClientRect(),
@@ -3915,6 +4094,10 @@ if(TOUCH){
   const blankB=btn('Leere Szene',top,()=>toggleBlank());
   const testB=btn('Test ▾',top,b=>{const o=more.style.display!=='flex';more.style.display=o?'flex':'none';b.classList.toggle('on',o)});
   const more=el('div','tmore','',top);
+  btn('Geist',more,b=>{ /* Tippen: 4x, 12x, 30x, aus */
+    if(!ghost){ghostMul=4;toggleGhost()}else if(ghostMul<12)ghostMul=12;else if(ghostMul<30)ghostMul=30;else toggleGhost();
+    b.textContent=ghost?'Geist '+Math.round(ghostMul)+'×':'Geist';b.classList.toggle('on',ghost);
+  });
   btn('Zoom +',more,()=>setZoom(zoom+1));
   btn('Zoom −',more,()=>setZoom(zoom-1));
   btn('Kreativ',more,b=>{toggleCreative();b.classList.toggle('on',creative)});

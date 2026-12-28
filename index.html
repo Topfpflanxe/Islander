@@ -1269,7 +1269,7 @@ function furnaceStep(dt){
   for(const b of furnaces()){
     if(b.id!=='furnace')continue;
     let ch=false;
-    if(!b.cook&&b.top&&b.fuel&&COOK[b.top.id]){
+    if(!b.cook&&b.top&&b.fuel&&FUELS[b.fuel.id]&&COOK[b.top.id]){
       b.cook=COOK[b.top.id];b.prog=0;
       if(--b.top.n<=0)b.top=null;if(--b.fuel.n<=0)b.fuel=null;ch=true;
     }
@@ -1463,7 +1463,7 @@ function setInv(open,st,f){
 }
 function toggleInv(){setInv(!invOpen)}
 /* Ofen-Filter: 20 = Gargut (oben), 21 = Brennstoff (unten), 22 = Ausgabe (nur rausnehmen) */
-const FUELS={wood:true,planks:true};
+const FUELS={wood:true,planks:true,stick:true,coal:true,pickaxe:true,axe:true,sword:true}; /* Items aus Holz + Kohle, nichts Platzierbares */
 const accepts=(i,id)=>i<NSL||(!!curC&&i>=CST&&i<CST+CN)||(i===23&&(id==='cap'||id==='furcap'||id==='turban'||isMoss(id)||isMinerCap(id)))||(!!curF&&(i===20?!!COOK[id]:i===21?!!FUELS[id]:false));
 function moveInto(it,a,b){
   for(let j=a;j<b&&it.n>0;j++){const s=slots[j];if(s&&s.id===it.id&&s.n<maxOf(it.id)){const m=Math.min(maxOf(it.id)-s.n,it.n);s.n+=m;it.n-=m}}
@@ -1523,19 +1523,18 @@ const RECIPES=[
   {st:'bench',out:{id:'fence',n:1},in:[{id:'planks',n:2},{id:'stick',n:2}]},
   {st:'bench',out:{id:'gate',n:1},in:[{id:'planks',n:2},{id:'stick',n:3}]},
   {st:'bench',out:{id:'bed',n:1},in:[{id:'wool',n:6},{id:'planks',n:6}]},
-  {st:'bench',out:{id:'tent',n:1},in:[{id:'wool',n:6},{id:'stick',n:12},{id:'planks',n:4}]},
+  {st:'bench',out:{id:'tent',n:1},in:[{id:'wool',n:10},{id:'stick',n:12},{id:'planks',n:4}]},
   {st:'bench',out:{id:'mine',n:1},in:[{id:'planks',n:20},{id:'stick',n:20},{id:'wood',n:10},{id:'torch',n:2}]}
 ];
 const craftEl=document.getElementById('craft');
 function countItem(id){let n=0;slots.forEach((s,i)=>{if(s&&s.id===id&&(i<NSL||i===23))n+=s.n});return n}
 function removeItem(id,n){for(let i=NSL-1;i>=0&&n>0;i--){const s=slots[i];if(s&&s.id===id){const m=Math.min(s.n,n);s.n-=m;n-=m;if(s.n<=0)slots[i]=null}}if(n>0&&slots[23]&&slots[23].id===id){slots[23]=null;n--}}
 const hasAll=r=>r.in.every(x=>countItem(x.id)>=x.n);
-const CATS=[['Items','planks',['planks','stick','wool','leather','stone','coal','wood']],
+const CATS=[['Items','planks',['planks','stick','wool','leather','stone','coal','wood','torch','bluetorch']],
   ['Tools','pickaxe',['pickaxe','axe','stonepick','stoneaxe','sword','stonesword']],
   ['Rüstung','cap',['cap','furcap','turban','minecap','minecapx','mosshelm','mossarmor']],
-  ['Möbel','bed',['bench','furnace','chest','bed','tent']],
-  ['Licht','torch',['torch','standtorch','bluetorch','bluestandtorch']],
-  ['Bauen','fence',['bridge','fence','gate','mine']]];
+  ['Möbel','bed',['bench','furnace','chest','bed']],
+  ['Bauen','fence',['bridge','fence','gate','tent','mine','standtorch','bluestandtorch']]];
 /* alles, was in keiner Kategorie steht, landet bei Items */
 const catOf=id=>Math.max(0,CATS.findIndex(c=>c[2].includes(id)));
 const slotDiv=i=>'<div class="slot" data-i="'+i+'">'+slotHTML(i,slots[i])+'</div>';
@@ -1647,7 +1646,7 @@ addEventListener('pointerdown',e=>{
   if(inside){
     const h=inTile();
     if(e.button===0){const it=slots[sel];if(it&&holdingPlaceable()&&canPlaceIn(h.x,h.y))placeIn(h.x,h.y)}
-    else if(e.button===2){const b=roomP.get(key(h.x,h.y));if(b&&b.id==='bench'&&nearBench(b))setInv(true,'bench');else if(b&&(b.id==='furnace'||b.id==='chest')&&nearBench(b))setInv(true,b.id,b);else if(slots[sel]&&slots[sel]&&isHandTorch(slots[sel].id))lit=!lit}
+    else if(e.button===2){const b=roomP.get(key(h.x,h.y));if(b&&b.id==='bench'&&nearBench(b))setInv(true,'bench');else if(b&&(b.id==='furnace'||b.id==='chest')&&nearBench(b))setInv(true,b.id,b);else if(slots[sel]&&isHandTorch(slots[sel].id))lit=!lit;else{const it=slots[sel];if(it&&FOODV[it.id]&&hunger<10){eat.on=true;eat.t=0;eat.id=it.id}}}
     return;
   }
   const h=hoverTile();
@@ -1733,6 +1732,7 @@ function toggleBlank(){
     for(const [k,o] of SHOWO)placed.set(k,Object.assign({},o));
     for(const o of placed.values()){
       if(o.id==='bed')o.main=placed.get(key(o.mx,o.my));
+      if(o.id==='chest')o.inv=[{id:'wood',n:20},{id:'planks',n:20},{id:'stick',n:20},{id:'coal',n:20}];
       if(o.id==='furnace'){const on=!!o.cook;Object.assign(o,{top:on?{id:'pork',n:20}:null,fuel:on?{id:'coal',n:20}:null,out:null,cook:null,prog:0})}
     }
     for(const b of SHOWB)Map.prototype.set.call(bridges,key(b.x,b.y),{id:'bridge',x:b.x,y:b.y});
@@ -1851,6 +1851,7 @@ const SHOWO=new Map(),SHOWL=[],SHOWB=[];
   const next=w=>{x+=w+2};
   /* Reihe 1: Tüftelbank, Ofen (aus / an), alle Fackeln */
   for(const [id,ex] of [['bench'],['furnace'],['furnace',{cook:'cpork'}],['torch'],['standtorch'],['bluetorch'],['bluestandtorch']]){put(id,x,y,ex);next(1)}
+  put('chest',x,y);
   /* Reihe 2: Zaun einzeln, Zaun verbunden, Tor zu / offen, Tor im Zaun, Brücke quer / längs */
   x=5;y=-8;
   put('fence',x,y);next(1);
@@ -3174,7 +3175,7 @@ setHearts();setBar(foodFills,hunger);
 const FOODV={mutton:1,pork:1,beef:1,cmutton:4,cpork:4,cbeef:4},eat={on:false,t:0,id:null};
 function eatStep(dt){
   const it=slots[sel];
-  if(!eat.on||invOpen||curt||lift||inside||!it||!FOODV[it.id]||hunger>=10){eat.on=false;eat.t=0;return}
+  if(!eat.on||invOpen||curt||lift||!it||!FOODV[it.id]||hunger>=10){eat.on=false;eat.t=0;return}
   if(eat.id!==it.id){eat.id=it.id;eat.t=0}
   const prev=eat.t;eat.t+=dt;
   for(const b of [.25,.5,.75])if(prev<b&&eat.t>=b)leaves(p.x,p.y-13,2,['#c8693a','#eb9a5c']);
@@ -4564,6 +4565,8 @@ pauseEl.innerHTML=`<div style="width:min(290px,92vw);padding:16px;background:#2b
 <button data-a="gate" style="${pBt}"></button>
 <button data-a="bkeys" style="${pBt}"></button>
 <div style="display:flex;gap:8px;align-items:center"><span style="flex:1">Zoom</span><button data-a="out" style="${pBt}">−</button><button data-a="in" style="${pBt}">+</button></div>
+<button data-a="export" style="${pBt}">Spielstand als Datei sichern</button>
+<button data-a="import" style="${pBt}">Spielstand aus Datei laden</button>
 <button data-a="full" style="${pBt}">Vollbild an/aus</button>
 <button data-a="reset" style="${pBt};background:#8a3540"></button></div>`;
 document.body.appendChild(pauseEl);
@@ -4577,6 +4580,11 @@ pauseEl.addEventListener('click',e=>{
   e.stopPropagation();const a=e.target.dataset.a;if(!a)return;
   if(a==='reset'){if(armedReset){noSave=true;try{localStorage.removeItem(SAVE_KEY)}catch(e){}location.reload();return}armedReset=true;pauseSync();return}
   armedReset=false;
+  if(a==='export'){setPause(false);if(blank){mineNotice('Erst die Testszene verlassen');return}
+    const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([saveData()],{type:'application/json'}));l.download='inselspiel-spielstand.json';
+    document.body.appendChild(l);l.click();l.remove();setTimeout(()=>URL.revokeObjectURL(l.href),5000);return}
+  if(a==='import'){setPause(false);if(blank){mineNotice('Erst die Testszene verlassen');return}
+    const f=document.createElement('input');f.type='file';f.accept='.json';f.onchange=()=>f.files[0]&&f.files[0].text().then(importSave);f.click();return}
   if(a==='go')return setPause(false);
   if(a==='arrows')arrowsOn=!arrowsOn;
   if(a==='bkeys'){browserKeys=!browserKeys;try{localStorage.setItem('inselspiel-browserkeys',browserKeys?'1':'0')}catch(e){}}
@@ -4596,22 +4604,23 @@ const SAVE_KEY='inselspiel-save-v1';let noSave=false,saveWarned=false;
 /* Bei Updates: SAVE_KEY nie ändern, neue Felder in loadGame immer mit Standardwert lesen */
 function saveWarn(m){mineNotice(m);clearTimeout(mineT);mineT=setTimeout(()=>{mineMsg.style.opacity=0},8000)}
 const saveStrip=(k,v)=>k==='hitAt'||k==='dmg'?undefined:v;
-function saveGame(){
-  if(noSave||drag||blank)return;
-  try{
+function saveData(){
     if(curF){curF.top=slots[20];curF.fuel=slots[21];curF.out=slots[22]}
     syncChest();
     const io=inside||cave,pos=io?{x:io.rx,y:io.ry}:{x:p.x,y:p.y};
-    localStorage.setItem(SAVE_KEY,JSON.stringify({v:1,seed,dayN,bearDown:[...bearDown],x:pos.x,y:pos.y,health:(stash||{health}).health,hunger:(stash||{hunger}).hunger,walkDist,starveDist,dayC,sel:(stash||{sel}).sel,
+    return JSON.stringify({v:1,seed,dayN,bearDown:[...bearDown],x:pos.x,y:pos.y,health:(stash||{health}).health,hunger:(stash||{hunger}).hunger,walkDist,starveDist,dayC,sel:(stash||{sel}).sel,
       slots:Array.from({length:24},(_,i)=>i>=20&&i<=22?null:(stash?stash.slots:slots)[i]||null),
-      felled:[...felled],cm:[...caveMined],cp:[...caveP],cs:Array.from(caveSeen).join(''),placed:[...placed],bridges:[...bridges],roomP:[...roomP],waypoints},saveStrip));
-  }catch(e){if(!saveWarned){saveWarned=true;saveWarn('Speichern geht in diesem Browser gerade nicht')}}
+      felled:[...felled],cm:[...caveMined],cp:[...caveP],cs:Array.from(caveSeen).join(''),placed:[...placed],bridges:[...bridges],roomP:[...roomP],waypoints},saveStrip);
 }
-function loadGame(){
+function saveGame(){
+  if(noSave||drag||blank)return;
+  try{localStorage.setItem(SAVE_KEY,saveData())}catch(e){if(!saveWarned){saveWarned=true;saveWarn('Speichern geht in diesem Browser gerade nicht')}}
+}
+function loadGame(fileTxt){
   let d,txt=null;
   /* Ein vorhandener, aber unlesbarer Spielstand wird nie überschrieben */
   const keep=()=>{noSave=true;saveWarn('Spielstand nicht lesbar. Er bleibt erhalten, gerade wird nicht gespeichert.');return false};
-  try{txt=localStorage.getItem(SAVE_KEY)}catch(e){saveWarned=true;saveWarn('Speichern geht in diesem Browser gerade nicht');return false}
+  try{txt=fileTxt??localStorage.getItem(SAVE_KEY)}catch(e){saveWarned=true;saveWarn('Speichern geht in diesem Browser gerade nicht');return false}
   if(txt===null)return false;
   try{d=JSON.parse(txt)}catch(e){return keep()}
   if(!d||d.v!==1||typeof d.seed!=='number')return keep();
@@ -4636,6 +4645,13 @@ function loadGame(){
     seed=(Math.random()*1e9)|0;rawC.clear();landC.clear();tileC.clear();waterC.clear();felled.clear();placed.clear();bridges.clear();roomP.clear();
     return false;
   }
+}
+function importSave(t){
+  let d;try{d=JSON.parse(t)}catch(e){}
+  if(!d||d.v!==1||typeof d.seed!=='number'){mineNotice('Das ist kein Spielstand');return}
+  mapReset();inside=curt=lift=cave=null;state.tq=null;
+  items.length=animals.length=mobs.length=parts.length=falling.length=weeds.length=worms.length=sandHoles.length=0;
+  if(loadGame(t)){noSave=false;sheepTopUp(true);sheepPeek();saveGame();mineNotice('Spielstand geladen')}
 }
 setInterval(saveGame,10000);
 addEventListener('pagehide',saveGame);

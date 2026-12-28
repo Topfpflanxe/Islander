@@ -3233,8 +3233,81 @@ function drawStorm(t){
   for(let i=0;i<9;i++){const w=60+i%3*40,x=((t*(150+i*23)+i*197)%(W+w*2))-w,y=(i*83+Math.sin(t+i)*20)%H;ctx.globalAlpha=.22*e;for(let j=0;j<4;j++)ctx.fillRect(Math.round(x+j*7),Math.round(y+j*5),w-j*14,5)}
   ctx.restore();
 }
+/* ---------- Wetter: an ca. 1 von 10 Tagen von früh bis abends (Testszene: jede Minute 20 s).
+   Gras: Regen, Schnee: Schneesturm, Wüste: nichts. ---------- */
+const wx={k:0,rain:0,snow:0,wet:0,t:0,test:null};
+const whash=(a,b,c)=>{let h=Math.imul(a|0,374761393)^Math.imul(b|0,668265263)^Math.imul((c|0)+(seed|0),1274126177);h=Math.imul(h^(h>>>13),1103515245);return((h^(h>>>16))>>>0)/4294967296};
+const smooth=v=>{v=Math.max(0,Math.min(1,v));return v*v*(3-2*v)};
+const rainDay=()=>dayN>0&&whash(dayN,77,5)<.1;
+function weatherStep(dt){
+  if(wx.test!==blank){wx.test=blank;wx.k=wx.rain=wx.snow=wx.wet=wx.t=0}
+  if(blank){wx.t=(wx.t+dt)%60;wx.k=smooth((wx.t-5)/7)*smooth((32-wx.t)/7)} /* Testszene: ca. 20 s, 7 s an- und abschwellen */
+  else wx.k=rainDay()?smooth((dayC-.01)/.08)*smooth((.74-dayC)/.08):0; /* ca. 48 s Tröpfeln am Anfang und Ende */
+  const tx=Math.floor(p.x/T),ty=Math.floor(p.y/T),des=hotAt(p.x,p.y),snow=blank?!!tile(tx,ty).snow:isSnow(tx,ty);
+  const to=(v,goal)=>v+Math.max(-dt/4,Math.min(dt/4,goal-v)); /* Biomwechsel: in ca. 4 s überblenden */
+  wx.rain=to(wx.rain,!des&&!snow?wx.k:0);wx.snow=to(wx.snow,!des&&snow?wx.k:0);
+  wx.wet=Math.max(0,Math.min(1,wx.wet+(wx.k>.15?dt*wx.k/(blank?6:30):-dt/(blank?15:60)))); /* wird langsam nass, trocknet langsam */
+}
+/* Nasser Boden, Pfützen, Ringe im Wasser und Spritzer (pro Kachel, daher nie in der Wüste) */
+function drawWetGround(cx,cy,t,x0,x1,y0,y1){
+  if(wx.wet<=0&&wx.k<=0)return;
+  const ring=(x,y,r,a)=>{ctx.fillStyle='rgba(225,242,255,'+a+')';ctx.fillRect(x-r,y,1,1);ctx.fillRect(x+r,y,1,1);const w=Math.max(1,r*2-1),h=Math.ceil(r/2);ctx.fillRect(x-r+1,y-h,w,1);ctx.fillRect(x-r+1,y+h,w,1)};
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+    const q=tile(x,y);if(q.sand||q.snow||q.ice||bridges.has(key(x,y))||(!blank&&hotAt(x*T+8,y*T+8)))continue;
+    const sx=x*T-cx,sy=y*T-cy;
+    if(q.land){
+      ctx.fillStyle='rgba(8,35,60,'+(.17*wx.wet)+')';ctx.fillRect(sx,sy,T,T);
+      const h=whash(x,y,1);
+      if(h<.09&&wx.wet>.25){
+        const g=Math.min(1,(wx.wet-.25)/.6),w=Math.round((6+h*80)*g),mx=sx+8,my=sy+9;
+        if(w>2){ctx.fillStyle='rgba(70,135,200,.6)';ctx.fillRect(mx-(w>>1),my-1,w,3);ctx.fillRect(mx-(w>>1)+2,my-2,w-4,5);
+          ctx.fillStyle='rgba(220,240,255,.7)';ctx.fillRect(mx-(w>>2),my-1,2,1)}
+      }else if(whash(x,y,2)<.35&&Math.sin(t*2+h*40)>.9){ctx.fillStyle='rgba(230,245,255,'+(.6*wx.wet)+')';ctx.fillRect(sx+(h*97%14|0),sy+(h*53%14|0),1,1)}
+    }
+    for(let i=0;i<2;i++){ /* Einschläge */
+      const u=t*1.8+whash(x,y,3+i)*9,n=Math.floor(u),f=u-n;
+      if(whash(x+n*31,y-n*17,9+i)>wx.k*(q.land?.35:.9))continue;
+      const px_=sx+2+(whash(x+n,y,11+i)*12|0),py_=sy+3+(whash(x,y+n,13+i)*10|0);
+      if(!q.land)ring(px_,py_,1+(f*5|0),.8*(1-f));
+      else if(f<.3){ctx.fillStyle='rgba(215,235,255,.7)';ctx.fillRect(px_-1,py_-1,1,1);ctx.fillRect(px_+1,py_-1,1,1);ctx.fillRect(px_,py_,1,1)}
+    }
+  }
+}
+/* nasser Schimmer über Figuren und Bäumen, dazu Tropfen aus den Kronen */
+function drawWetObjects(list,t){
+  const a=wx.wet*(wx.wet>0?Math.min(1,wx.rain*2+(wx.k<.15?1:0)):0);
+  if(a<=0||hotAt(p.x,p.y)||wx.snow>.5)return;
+  ctx.save();ctx.globalCompositeOperation='multiply';ctx.globalAlpha=.55*a;ctx.fillStyle='#a9bfe0';ctx.fillRect(0,0,W,H);ctx.restore();
+  ctx.fillStyle='rgba(205,232,255,'+(.85*a)+')';
+  for(const o of list)if(o.q&&o.q.tree<=5&&!o.q.dead&&!o.q.log){const f=(t*.9+o.h*13)%1;ctx.fillRect(o.x+2+(o.h*97%12|0),Math.round(o.b-18+f*f*16),1,2)}
+}
+/* Niederschlag vor der Kamera: startet als Tröpfeln und wird dichter */
+function drawWeather(t){
+  const r=wx.rain,s=wx.snow;if(r<=0&&s<=0)return;
+  const cx=Math.round(cam.x),cy=Math.round(cam.y),mod=(v,m)=>((v%m)+m)%m;
+  ctx.save();
+  if(r>0){
+    ctx.fillStyle='rgba(18,30,58,'+(.28*r)+')';ctx.fillRect(0,0,W,H);
+    const n=Math.round(W*H/380*Math.pow(r,1.7))+Math.ceil(r*8);
+    for(let i=0;i<n;i++){
+      const v=230+i%5*25,len=4+i%3*2,y=mod(i*91.7+t*v-cy,H+20)-10,x=mod(i*157.3-t*v*.22-cx,W);
+      ctx.fillStyle=i%3?'rgba(170,205,255,.55)':'rgba(220,238,255,.75)';
+      const X=Math.round(x),Y=Math.round(y),h=len>>1;ctx.fillRect(X+1,Y,1,h);ctx.fillRect(X,Y+h,1,h);
+    }
+  }
+  if(s>0){
+    ctx.fillStyle='rgba(200,215,240,'+(.22*s)+')';ctx.fillRect(0,0,W,H);
+    const n=Math.round(W*H/220*Math.pow(s,1.7))+Math.ceil(s*10);
+    for(let i=0;i<n;i++){
+      const v=55+i%4*28,z=i%11===0?3:i%3===0?2:1;
+      const x=mod(i*137.3-t*v*1.3+Math.sin(t*2+i)*5-cx,W),y=mod(i*71.9+t*v-cy,H);
+      ctx.fillStyle='rgba(255,255,255,'+(i%4?.9:.6)+')';ctx.fillRect(Math.round(x),Math.round(y),z,z);
+    }
+  }
+  ctx.restore();
+}
 function update(dt){
-  stormStep(dt);dayStep(dt);if(!blank&&inside&&isNight())animals.length=0;if(!blank&&inside&&!isNight())mobs.length=0;furnaceStep(dt);eatStep(dt);napStep(dt);if(!blank)coldStep(dt);hurtStep(dt);if(!wasCold)regenStep(dt);
+  weatherStep(dt);stormStep(dt);dayStep(dt);if(!blank&&inside&&isNight())animals.length=0;if(!blank&&inside&&!isNight())mobs.length=0;furnaceStep(dt);eatStep(dt);napStep(dt);if(!blank)coldStep(dt);hurtStep(dt);if(!wasCold)regenStep(dt);
   let ix=(keys.ArrowRight||keys.KeyD?1:0)-(keys.ArrowLeft||keys.KeyA?1:0);
   let iy=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
   if(tv.x||tv.y){ix=tv.x;iy=tv.y}
@@ -3333,7 +3406,7 @@ function drawShadows(list,cx,cy,t,x0,x1,y0,y1){
   shG.globalCompositeOperation='source-in';shG.fillStyle='#0a2850';shG.fillRect(0,0,W,H);
   shG.globalCompositeOperation='source-over';
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(!tile(x,y).land&&!tile(x,y).ice&&!bridges.has(key(x,y)))shG.clearRect(x*T-cx,y*T-cy,T,T);
-  ctx.globalAlpha=su.a;ctx.drawImage(shC,0,0);ctx.globalAlpha=1;
+  ctx.globalAlpha=su.a*(1-.75*Math.max(wx.rain,wx.snow));ctx.drawImage(shC,0,0);ctx.globalAlpha=1;
 }
 /* Lichtstimmung: warm bei Auf-/Untergang, nachts richtig dunkel (20 bis 6 Uhr) */
 const NIGHT=[[0,.38],[.07,0],[.66,0],[.73,.25],[.785,.68],[.95,.68],[1,.38]];
@@ -3424,7 +3497,7 @@ function drawAurora(cx,cy,t){
   const k=w+'x'+h+':'+Math.floor(t*8);
   if(k!==aurKey){aurKey=k;if(aurC.width!==w||aurC.height!==h){aurC.width=w;aurC.height=h}aurPaint(Math.floor(t*8)/8)}
   ctx.save();ctx.globalCompositeOperation='lighter';ctx.imageSmoothingEnabled=false;
-  ctx.globalAlpha=aurA*(.04+.3*nf*nf);
+  ctx.globalAlpha=aurA*(.04+.3*nf*nf)*(1-wx.snow); /* Schneesturm verdeckt den Himmel */
   ctx.drawImage(aurC,0,0,w*B,h*B);
   ctx.restore();
 }
@@ -3704,6 +3777,7 @@ function renderWorld(t){
   const x0=Math.floor(cx/T)-1,x1=Math.floor((cx+W)/T)+1,y0=Math.floor(cy/T)-1,y1=Math.floor((cy+H)/T)+1;
   ctx.fillStyle='#2e9bff';ctx.fillRect(0,0,W,H);
   drawGroundAll(cx,cy,t,lap);
+  drawWetGround(cx,cy,t,x0,x1,y0,y1);
   for(const b of bridges.values())if(b.x>=x0&&b.x<=x1&&b.y>=y0&&b.y<=y1)drawBridge(b.x*T-cx,b.y*T-cy,bridgeO(b.x,b.y));
   const list=[];
   for(let y=y0-2;y<=y1;y++)for(let x=x0-1;x<=x1+1;x++){
@@ -3767,6 +3841,7 @@ function renderWorld(t){
   for(const o of list)if(o.q&&o.q.spike&&!o.q.fallAt&&Math.sin(t*2+o.h*90)>.93){
     ctx.fillStyle='#ffffff';ctx.fillRect(o.x+7,o.b-17,1,5);ctx.fillRect(o.x+5,o.b-15,5,1);
   }
+  drawWetObjects(list,t);
   drawSnowfall(cx,cy,t);
   for(const b of bars){
     ctx.fillStyle='#1c2a3a';ctx.fillRect(b.x-1,b.y-1,14,4);
@@ -4250,7 +4325,7 @@ function renderLift(t){
   const vg=ctx.createLinearGradient(0,0,W,0);vg.addColorStop(0,'rgba(0,0,0,.4)');vg.addColorStop(.3,'rgba(0,0,0,0)');vg.addColorStop(.7,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(0,0,0,.4)');
   ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
 }
-function render(t){if(lift)renderLift(t);else if(inside)renderInside(t);else if(cave)renderCave(t);else{renderWorld(t);drawLight();drawAurora(Math.round(cam.x),Math.round(cam.y),t);drawShots();drawStorm(t)}drawCurtain();drawNap()}
+function render(t){if(lift)renderLift(t);else if(inside)renderInside(t);else if(cave)renderCave(t);else{renderWorld(t);drawLight();drawAurora(Math.round(cam.x),Math.round(cam.y),t);drawShots();drawWeather(t);drawStorm(t)}drawCurtain();drawNap()}
 
 /* ---------- Weltkarte (M): Kachel-Codes je 64er-Block; Detailbild (8 px je Kachel) nur für sichtbare Blöcke ---------- */
 const MR=30,MC=64,mapChunks=new Map(),mapQ=[],mapHalf=[],mapHi=[];
